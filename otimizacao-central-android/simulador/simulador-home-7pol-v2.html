@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulação Ao Vivo — APM888 v2 (7")</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .hud-7in {
+      width: 100%;
+      max-width: 720px;
+      height: 392px;
+    }
+    @keyframes pulseRadar {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    }
+    .radar-pulse { animation: pulseRadar 1.4s infinite; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased min-h-screen flex items-center justify-center p-4 m-0 select-none">
+  <div class="w-full max-w-[720px] mx-auto py-1 space-y-2">
+    <!-- Controles da Simulação -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs px-0.5">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span class="font-semibold text-[var(--foreground)]">Simulação Ao Vivo • Tela 7" (APM888 v2)</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btnNet" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">📶 Claro 4G: ON</button>
+        <button id="btnRadarTest" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">🚨 Simular Radar</button>
+        <button id="btnTheme" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] cursor-pointer transition">🌙 Noturno</button>
+      </div>
+    </div>
+
+    <!-- Tela 7 Polegadas -->
+    <div id="screen" class="hud-7in rounded-2xl overflow-hidden border-2 border-[var(--border)] shadow-xl flex relative bg-[#090e17] text-white">
+
+      <!-- DOCK LATERAL ESQUERDA (Lado do Motorista) -->
+      <aside class="w-16 shrink-0 flex flex-col items-center justify-between py-2 px-1 bg-black/55 border-r border-white/10 z-20">
+        <button data-go="home" class="dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer bg-sky-500/25 text-sky-400 ring-1 ring-sky-400/50">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/></svg>
+          <span class="text-[9px] font-semibold leading-none">Home</span>
+        </button>
+
+        <button data-go="waze" class="dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-white/75 hover:bg-white/10">
+          <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
+          <span class="text-[9px] font-semibold leading-none">Waze</span>
+        </button>
+
+        <!-- Botão dedicado Apple Music Tela Cheia -->
+        <button data-go="music" class="dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-white/75 hover:bg-white/10">
+          <svg class="w-5 h-5 text-rose-400" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+          <span class="text-[9px] font-semibold leading-none">Music</span>
+        </button>
+
+        <button data-go="youtube" class="dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-white/75 hover:bg-white/10">
+          <svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 24 24"><path d="M21.58 7.19a2.5 2.5 0 00-1.76-1.77C18.25 5 12 5 12 5s-6.25 0-7.82.42a2.5 2.5 0 00-1.76 1.77C2 8.76 2 12 2 12s0 3.24.42 4.81a2.5 2.5 0 001.76 1.77C5.75 19 12 19 12 19s6.25 0 7.82-.42a2.5 2.5 0 001.76-1.77C22 15.24 22 12 22 12s0-3.24-.42-4.81zM10 15V9l5.2 3-5.2 3z"/></svg>
+          <span class="text-[9px] font-semibold leading-none">YT Prem</span>
+        </button>
+
+        <!-- Atalho Lateral Customizável -->
+        <div class="relative">
+          <button id="dockCustomBtn" data-go="custom" class="dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-amber-300 bg-amber-500/15 ring-1 ring-amber-400/40 hover:bg-amber-500/25">
+            <span id="dockCustomIcon" class="text-base leading-none">🚨</span>
+            <span id="dockCustomName" class="text-[9px] font-semibold leading-none truncate max-w-[44px]">RadarBot</span>
+          </button>
+          <button id="editCustomBtn" title="Trocar app do atalho" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-black text-[9px] font-bold flex items-center justify-center shadow cursor-pointer hover:scale-110 transition">✎</button>
+        </div>
+
+        <!-- Todos os Apps (App Drawer) -->
+        <button data-go="apps" class="dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-white/80 hover:bg-white/10 border-t border-white/10 pt-1">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M4 4h4v4H4V4zm6 0h4v4h-4V4zm6 0h4v4h-4V4zM4 10h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4zM4 16h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4z"/></svg>
+          <span class="text-[9px] font-semibold leading-none">Apps</span>
+        </button>
+      </aside>
+
+      <!-- CONTEÚDO -->
+      <div class="flex-1 flex flex-col min-w-0">
+        <!-- Barra de Status -->
+        <header class="h-9 px-3 flex items-center justify-between border-b border-white/10 bg-black/35 text-xs shrink-0">
+          <div class="flex items-center gap-2">
+            <span id="hudClock" class="font-bold text-sm font-mono">14:32</span>
+            <span id="hudNet" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">📶 Claro 4G</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-500/20 text-red-300 border border-red-400/30">🚨 RadarBot ON</span>
+          </div>
+          <div class="flex items-center gap-2.5 text-[11px] opacity-90">
+            <span>🛰️ GPS</span>
+            <span>🔊 EQ: Carro</span>
+            <span id="hudSpeed" class="font-mono font-bold text-sky-300 w-14 text-right">58 km/h</span>
+          </div>
+        </header>
+
+        <!-- Painéis -->
+        <main class="flex-1 p-2.5 overflow-hidden relative">
+
+          <!-- HOME (Split 60/40) -->
+          <section id="panel-home" class="panel h-full grid grid-cols-12 gap-2.5">
+            <!-- Waze + RadarBot (7 cols) -->
+            <div class="col-span-7 rounded-xl border border-white/10 bg-gradient-to-br from-slate-800/95 to-slate-950 p-3 flex flex-col justify-between relative overflow-hidden">
+              <!-- Mapa Vetorial -->
+              <svg class="absolute inset-0 w-full h-full opacity-35 pointer-events-none" viewBox="0 0 400 260" preserveAspectRatio="none">
+                <path d="M0 70 L400 105 M0 175 L400 140 M95 0 L145 260 M260 0 L235 260" stroke="#475569" stroke-width="3" fill="none"/>
+                <path d="M55 255 Q135 190 195 140 T355 45" stroke="#38bdf8" stroke-width="11" fill="none" stroke-linecap="round"/>
+                <circle cx="195" cy="140" r="7" fill="#38bdf8" stroke="#ffffff" stroke-width="2.5"/>
+              </svg>
+
+              <div class="relative z-10 flex items-start justify-between gap-2">
+                <div class="bg-sky-600/85 backdrop-blur-sm border border-sky-300/30 rounded-xl px-2.5 py-1.5 shadow-lg">
+                  <div class="text-[10px] font-semibold text-sky-100 uppercase tracking-wider">Waze • Em <span id="turnDist">450</span> m</div>
+                  <div class="text-sm font-bold leading-tight">↱ Vire à direita na Av. Paulista</div>
+                </div>
+                <!-- RadarBot Overlay Ao Vivo -->
+                <div id="radarWidget" class="radar-pulse bg-red-600 text-white rounded-xl px-2.5 py-1 text-center border border-red-200/50 shrink-0">
+                  <div class="text-[9px] font-bold uppercase leading-none">Radar</div>
+                  <div class="text-lg font-black leading-tight">60</div>
+                  <div id="radarDist" class="text-[10px] font-mono leading-none">320 m</div>
+                </div>
+              </div>
+
+              <div class="relative z-10 flex items-center justify-between bg-black/60 backdrop-blur-sm rounded-xl px-3 py-2 border border-white/10">
+                <div>
+                  <div class="text-xs font-bold text-emerald-400">18 min • 9,4 km</div>
+                  <div class="text-[10px] opacity-75">Chegada 14:50 • Audio Ducking ativo</div>
+                </div>
+                <button data-go="waze" class="px-2.5 py-1 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold cursor-pointer">Mapa ↗</button>
+              </div>
+            </div>
+
+            <!-- Apple Music com Capa do Álbum (5 cols) -->
+            <div class="col-span-5 rounded-xl border border-white/10 bg-gradient-to-br from-rose-950/70 via-slate-900 to-black p-3 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-rose-300">🎵 Apple Music</span>
+                <button data-go="music" class="text-[10px] px-2 py-0.5 rounded bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 border border-rose-400/40 cursor-pointer">Tela Cheia ⤢</button>
+              </div>
+
+              <div class="flex items-center gap-3 my-1">
+                <div id="homeCover" class="w-20 h-20 rounded-xl shadow-xl shrink-0 border border-white/20 overflow-hidden"></div>
+                <div class="min-w-0 flex-1">
+                  <div id="homeTitle" class="text-sm font-bold truncate">Blinding Lights</div>
+                  <div id="homeArtist" class="text-xs opacity-80 truncate">The Weeknd</div>
+                  <div id="homeAlbum" class="text-[10px] text-rose-300/85 truncate mt-0.5">After Hours • AAC 256</div>
+                </div>
+              </div>
+
+              <div class="space-y-1">
+                <div class="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <div id="homeBar" class="h-full bg-rose-400 rounded-full transition-all duration-500" style="width: 42%;"></div>
+                </div>
+                <div class="flex justify-between text-[10px] opacity-65 font-mono">
+                  <span id="homeCur">1:24</span>
+                  <span id="homeDur">3:20</span>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-around pt-0.5">
+                <button id="prevBtn" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">⏮</button>
+                <button id="playBtn" class="w-12 h-12 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-lg flex items-center justify-center shadow-lg cursor-pointer">⏸</button>
+                <button id="nextBtn" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">⏭</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- WAZE TELA CHEIA -->
+          <section id="panel-waze" class="panel hidden h-full rounded-xl border border-white/10 bg-slate-900 p-3 flex flex-col justify-between relative overflow-hidden">
+            <svg class="absolute inset-0 w-full h-full opacity-35 pointer-events-none" viewBox="0 0 600 320" preserveAspectRatio="none">
+              <path d="M50 310 Q210 210 310 145 T560 35" stroke="#38bdf8" stroke-width="14" fill="none" stroke-linecap="round"/>
+              <path d="M0 100 L600 180 M150 0 L240 320 M420 0 L380 320" stroke="#64748b" stroke-width="2" fill="none"/>
+            </svg>
+            <div class="relative z-10 flex items-start justify-between">
+              <div class="bg-sky-600/95 text-white px-4 py-2 rounded-xl shadow-lg">
+                <div class="text-xs opacity-90">Em <span id="turnDistFull">450</span> metros</div>
+                <div class="text-lg font-bold">↱ Vire à direita na Av. Paulista</div>
+              </div>
+              <div class="radar-pulse bg-red-600 text-white px-3 py-2 rounded-xl shadow-xl border-2 border-white/40 flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-full bg-white text-red-700 font-black flex items-center justify-center text-base border-4 border-red-500">60</div>
+                <div>
+                  <div class="text-[10px] font-bold uppercase">RadarBot Overlay</div>
+                  <div class="text-xs font-semibold">Radar Fixo • <span id="radarDistFull">320 m</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="relative z-10 flex items-center justify-between bg-black/65 backdrop-blur-sm px-4 py-2.5 rounded-xl border border-white/10">
+              <div class="flex items-center gap-3">
+                <span class="text-emerald-400 font-bold text-base">18 min</span>
+                <span class="text-xs opacity-80">9,4 km • Chegada 14:50</span>
+              </div>
+              <button data-go="music" class="px-3 py-1 rounded-lg bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs cursor-pointer">🎵 Apple Music ↗</button>
+            </div>
+          </section>
+
+          <!-- APPLE MUSIC TELA CHEIA -->
+          <section id="panel-music" class="panel hidden h-full rounded-xl border border-white/10 bg-gradient-to-br from-rose-950/85 via-slate-900 to-black p-4 flex items-center gap-5">
+            <div id="fullCover" class="w-44 h-44 rounded-2xl shadow-2xl border border-white/20 shrink-0 overflow-hidden"></div>
+            <div class="flex-1 flex flex-col justify-between h-full py-1 min-w-0">
+              <div>
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-rose-300 uppercase tracking-wider">Apple Music • Tela Cheia</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded bg-white/10">EQ: Central do Carro (Box Flat)</span>
+                </div>
+                <h2 id="fullTitle" class="text-xl font-extrabold mt-2 truncate">Blinding Lights</h2>
+                <p id="fullArtist" class="text-sm opacity-80 truncate">The Weeknd — After Hours</p>
+              </div>
+              <div id="trackList" class="grid grid-cols-3 gap-1.5 my-2"></div>
+              <div class="space-y-2">
+                <div class="w-full h-2 rounded-full bg-white/15 overflow-hidden">
+                  <div id="fullBar" class="h-full bg-rose-400 rounded-full transition-all duration-500" style="width: 42%;"></div>
+                </div>
+                <div class="flex items-center justify-center gap-6">
+                  <button id="prevBtnFull" class="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">⏮</button>
+                  <button id="playBtnFull" class="w-14 h-14 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-xl flex items-center justify-center shadow-lg cursor-pointer">⏸</button>
+                  <button id="nextBtnFull" class="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">⏭</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- YOUTUBE PREMIUM -->
+          <section id="panel-youtube" class="panel hidden h-full rounded-xl border border-white/10 bg-slate-950 p-3 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-red-500 font-extrabold text-sm">▶ YouTube Premium</span>
+                <span id="ytBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Online • Claro 4G</span>
+              </div>
+              <div class="flex gap-1.5 text-[11px]">
+                <button id="ytOnlineBtn" class="px-2.5 py-1 rounded-lg bg-red-600 text-white font-semibold cursor-pointer">Online</button>
+                <button id="ytOfflineBtn" class="px-2.5 py-1 rounded-lg bg-white/10 text-white/80 cursor-pointer">📥 Offline</button>
+              </div>
+            </div>
+            <div id="ytCards" class="flex-1 grid grid-cols-3 gap-2.5"></div>
+          </section>
+
+          <!-- ATALHO CUSTOMIZADO -->
+          <section id="panel-custom" class="panel hidden h-full rounded-xl border border-amber-400/30 bg-slate-900 p-4 flex flex-col items-center justify-center text-center gap-3">
+            <div id="customBigIcon" class="text-5xl">🚨</div>
+            <div>
+              <h2 id="customBigTitle" class="text-lg font-bold">RadarBot (Atalho Customizado)</h2>
+              <p class="text-xs opacity-75 max-w-md mt-1">Atalho lateral configurável para qualquer app instalado na APM888.</p>
+            </div>
+            <button id="openPickerBtn" class="px-4 py-2 rounded-xl bg-amber-400 text-black font-bold text-xs cursor-pointer hover:bg-amber-300">✎ Trocar App deste Atalho</button>
+          </section>
+
+          <!-- APP DRAWER -->
+          <section id="panel-apps" class="panel hidden h-full rounded-xl border border-white/10 bg-slate-950 p-3 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-sky-300">Todos os Apps Instalados</span>
+              <span class="text-[10px] opacity-70">Toque em "Fixar ★" para colocar no atalho lateral</span>
+            </div>
+            <div id="drawerGrid" class="flex-1 grid grid-cols-4 gap-2 overflow-y-auto no-scrollbar"></div>
+          </section>
+
+          <!-- MODAL PICKER -->
+          <div id="pickerModal" class="hidden absolute inset-0 bg-black/80 backdrop-blur-sm z-30 flex items-center justify-center p-4">
+            <div class="bg-slate-900 border border-white/20 rounded-2xl p-4 w-full max-w-md space-y-3 shadow-2xl">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-bold text-amber-300">★ Escolher App do Atalho Lateral</h3>
+                <button id="closePickerBtn" class="text-xs px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 cursor-pointer">✕</button>
+              </div>
+              <div id="pickerGrid" class="grid grid-cols-4 gap-2"></div>
+            </div>
+          </div>
+
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const songs = [
+      { title: "Blinding Lights", artist: "The Weeknd", album: "After Hours • AAC 256", sec: 84, total: 200, c1: "#f43f5e", c2: "#4c0519", icon: "🌃" },
+      { title: "Bohemian Rhapsody", artist: "Queen", album: "A Night at the Opera", sec: 130, total: 355, c1: "#8b5cf6", c2: "#1e1b4b", icon: "🎸" },
+      { title: "Tempo Perdido", artist: "Legião Urbana", album: "Dois • AAC 256", sec: 195, total: 302, c1: "#0ea5e9", c2: "#082f49", icon: "🚗" }
+    ];
+    const apps = [
+      { id: "radarbot", name: "RadarBot", icon: "🚨" },
+      { id: "maps", name: "Maps", icon: "🗺️" },
+      { id: "phone", name: "Telefone", icon: "📞" },
+      { id: "whatsapp", name: "WhatsApp", icon: "💬" },
+      { id: "spotify", name: "Spotify", icon: "🎧" },
+      { id: "netflix", name: "Netflix", icon: "🎬" },
+      { id: "settings", name: "Ajustes", icon: "⚙️" },
+      { id: "files", name: "Arquivos", icon: "📁" }
+    ];
+    const ytOn = [
+      { t: "Review Carros 2026 — Estrada", sub: "Acelerados • 720p 4G", d: "18:42", g: "from-sky-700 to-slate-900" },
+      { t: "Podcast Automotivo BR", sub: "Áudio 2º plano • Premium", d: "42:15", g: "from-indigo-700 to-slate-900" },
+      { t: "Serra do Rio do Rastro 4K", sub: "Viagens • 720p Claro", d: "14:09", g: "from-emerald-700 to-slate-900" }
+    ];
+    const ytOff = [
+      { t: "📥 Playlist Viagem Sem Sinal", sub: "Download 720p • 185 MB", d: "24:10", g: "from-amber-700 to-slate-900" },
+      { t: "📥 Documentário Fórmula 1", sub: "Download 720p • 310 MB", d: "46:00", g: "from-rose-700 to-slate-900" },
+      { t: "📥 Stand-up Completo", sub: "Download 480p • 92 MB", d: "55:20", g: "from-purple-700 to-slate-900" }
+    ];
+
+    let sIdx = 0, playing = true, online = true, night = true, forceOff = false;
+    let radarM = 320, turnM = 450, speed = 58;
+    let pinned = apps[0];
+
+    const fmt = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+
+    function coverHtml(s, big) {
+      return `<div class="w-full h-full flex flex-col items-center justify-center relative" style="background:radial-gradient(circle at 25% 20%, rgba(255,255,255,0.28), transparent 55%), linear-gradient(135deg, ${s.c1}, ${s.c2});">
+        <span class="${big ? 'text-6xl' : 'text-3xl'} drop-shadow">${s.icon}</span>
+        <span class="text-[8px] font-bold tracking-widest uppercase opacity-90 mt-1 px-1.5 py-0.5 rounded bg-black/30">CAPA ÁLBUM</span>
+      </div>`;
+    }
+
+    function updateMusic() {
+      const s = songs[sIdx];
+      const pct = Math.min(100, Math.round((s.sec / s.total) * 100));
+      document.getElementById("homeCover").innerHTML = coverHtml(s, false);
+      document.getElementById("fullCover").innerHTML = coverHtml(s, true);
+      document.getElementById("homeTitle").textContent = s.title;
+      document.getElementById("homeArtist").textContent = s.artist;
+      document.getElementById("homeAlbum").textContent = s.album;
+      document.getElementById("homeCur").textContent = fmt(s.sec);
+      document.getElementById("homeDur").textContent = fmt(s.total);
+      document.getElementById("homeBar").style.width = pct + "%";
+      document.getElementById("fullTitle").textContent = s.title;
+      document.getElementById("fullArtist").textContent = `${s.artist} — ${s.album}`;
+      document.getElementById("fullBar").style.width = pct + "%";
+      document.getElementById("playBtn").textContent = document.getElementById("playBtnFull").textContent = playing ? "⏸" : "▶";
+      document.getElementById("trackList").innerHTML = songs.map((x, i) => `
+        <button onclick="pickSong(${i})" class="text-left px-2 py-1.5 rounded-lg border text-[10px] truncate cursor-pointer ${i===sIdx ? 'bg-rose-500/30 border-rose-400 font-bold' : 'bg-white/5 border-white/10 opacity-75 hover:opacity-100'}">${x.icon} ${x.title}</button>
+      `).join("");
+    }
+    window.pickSong = (i) => { sIdx = i; playing = true; updateMusic(); };
+
+    function updateYT() {
+      const off = !online || forceOff;
+      const list = off ? ytOff : ytOn;
+      const b = document.getElementById("ytBadge");
+      b.textContent = !online ? "Sem Sinal • Offline Automático" : (forceOff ? "Downloads Offline (720p)" : "Online • Claro 4G (720p)");
+      b.className = off ? "text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30" : "text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30";
+      document.getElementById("ytOnlineBtn").className = !off ? "px-2.5 py-1 rounded-lg bg-red-600 text-white font-semibold cursor-pointer" : "px-2.5 py-1 rounded-lg bg-white/10 text-white/70 cursor-pointer";
+      document.getElementById("ytOfflineBtn").className = off ? "px-2.5 py-1 rounded-lg bg-amber-500 text-black font-semibold cursor-pointer" : "px-2.5 py-1 rounded-lg bg-white/10 text-white/70 cursor-pointer";
+      document.getElementById("ytCards").innerHTML = list.map(v => `
+        <div class="rounded-xl border border-white/10 bg-white/5 overflow-hidden flex flex-col">
+          <div class="h-24 bg-gradient-to-br ${v.g} flex items-center justify-center relative">
+            <span class="text-2xl">▶</span>
+            <span class="absolute bottom-1 right-1 text-[9px] font-mono bg-black/75 px-1.5 py-0.5 rounded">${v.d}</span>
+          </div>
+          <div class="p-2 flex-1 flex flex-col justify-between">
+            <div class="text-[11px] font-bold leading-snug">${v.t}</div>
+            <div class="text-[10px] opacity-65 mt-1">${v.sub}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function updateCustom() {
+      document.getElementById("dockCustomIcon").textContent = pinned.icon;
+      document.getElementById("dockCustomName").textContent = pinned.name;
+      document.getElementById("customBigIcon").textContent = pinned.icon;
+      document.getElementById("customBigTitle").textContent = `${pinned.name} (Atalho Customizado)`;
+      document.getElementById("drawerGrid").innerHTML = apps.map(a => `
+        <div class="rounded-xl border border-white/10 bg-white/5 p-2 flex flex-col items-center justify-between gap-1">
+          <span class="text-2xl">${a.icon}</span>
+          <span class="text-[11px] font-semibold">${a.name}</span>
+          <button onclick="pinApp('${a.id}', false)" class="w-full text-[9px] py-0.5 rounded cursor-pointer ${pinned.id===a.id ? 'bg-amber-400 text-black font-bold' : 'bg-white/10 text-amber-300 hover:bg-amber-400/20'}">${pinned.id===a.id ? '★ Fixado' : 'Fixar ★'}</button>
+        </div>
+      `).join("");
+      document.getElementById("pickerGrid").innerHTML = apps.map(a => `
+        <button onclick="pinApp('${a.id}', true)" class="p-2 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${pinned.id===a.id ? 'bg-amber-400/25 border-amber-400 text-amber-200' : 'bg-white/5 border-white/10 hover:bg-white/15'}">
+          <span class="text-xl">${a.icon}</span>
+          <span class="text-[10px] font-semibold">${a.name}</span>
+        </button>
+      `).join("");
+    }
+    window.pinApp = (id, close) => {
+      const f = apps.find(x => x.id === id);
+      if (f) { pinned = f; updateCustom(); }
+      if (close) document.getElementById("pickerModal").classList.add("hidden");
+    };
+
+    function go(name) {
+      document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
+      document.getElementById("panel-" + name)?.classList.remove("hidden");
+      document.querySelectorAll(".dock-btn").forEach(b => {
+        const on = b.dataset.go === name;
+        if (b.id === "dockCustomBtn") {
+          b.className = on ? "dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-black bg-amber-400 ring-2 ring-amber-200 font-bold" : "dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-amber-300 bg-amber-500/15 ring-1 ring-amber-400/40 hover:bg-amber-500/25";
+        } else {
+          b.className = on ? "dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer bg-sky-500/25 text-sky-400 ring-1 ring-sky-400/50" : "dock-btn w-12 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer text-white/75 hover:bg-white/10";
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-go]").forEach(el => el.addEventListener("click", () => go(el.dataset.go)));
+    document.getElementById("prevBtn").onclick = document.getElementById("prevBtnFull").onclick = () => { sIdx = (sIdx - 1 + songs.length) % songs.length; updateMusic(); };
+    document.getElementById("nextBtn").onclick = document.getElementById("nextBtnFull").onclick = () => { sIdx = (sIdx + 1) % songs.length; updateMusic(); };
+    document.getElementById("playBtn").onclick = document.getElementById("playBtnFull").onclick = () => { playing = !playing; updateMusic(); };
+    document.getElementById("ytOnlineBtn").onclick = () => { if (online) { forceOff = false; updateYT(); } };
+    document.getElementById("ytOfflineBtn").onclick = () => { forceOff = true; updateYT(); };
+    document.getElementById("btnNet").onclick = () => {
+      online = !online;
+      document.getElementById("btnNet").textContent = online ? "📶 Claro 4G: ON" : "📵 Sem Sinal";
+      const n = document.getElementById("hudNet");
+      n.textContent = online ? "📶 Claro 4G" : "📵 Offline";
+      n.className = online ? "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30" : "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/30";
+      updateYT();
+    };
+    document.getElementById("btnTheme").onclick = () => {
+      night = !night;
+      document.getElementById("btnTheme").textContent = night ? "🌙 Noturno" : "☀️ Diurno";
+      document.getElementById("screen").style.filter = night ? "none" : "brightness(1.2) contrast(1.03)";
+    };
+    document.getElementById("btnRadarTest").onclick = () => { radarM = 180; };
+    document.getElementById("editCustomBtn").onclick = (e) => { e.stopPropagation(); document.getElementById("pickerModal").classList.remove("hidden"); };
+    document.getElementById("openPickerBtn").onclick = () => document.getElementById("pickerModal").classList.remove("hidden");
+    document.getElementById("closePickerBtn").onclick = () => document.getElementById("pickerModal").classList.add("hidden");
+
+    // Loop de simulação em tempo real (1s)
+    setInterval(() => {
+      speed = 55 + Math.floor(Math.random() * 7);
+      radarM = radarM > 20 ? radarM - 15 : 350;
+      turnM = turnM > 50 ? turnM - 15 : 450;
+      document.getElementById("hudSpeed").textContent = `${speed} km/h`;
+      document.getElementById("radarDist").textContent = `${radarM} m`;
+      document.getElementById("radarDistFull").textContent = `${radarM} m`;
+      document.getElementById("turnDist").textContent = turnM;
+      document.getElementById("turnDistFull").textContent = turnM;
+      if (playing) {
+        songs[sIdx].sec = (songs[sIdx].sec + 1) % songs[sIdx].total;
+        updateMusic();
+      }
+    }, 1000);
+
+    updateMusic();
+    updateYT();
+    updateCustom();
+  </script>
+</body>
+</html>
