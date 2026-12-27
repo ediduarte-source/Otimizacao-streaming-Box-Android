@@ -1,0 +1,6 @@
+.DS_Store
+*.log
+*.tmp
+otimizacao-central-android-v3/build/
+otimizacao-central-android-v3/backup-antes-v3-*.txt
+otimizacao-central-android-v3/app/*.keystore
