@@ -75,6 +75,9 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private static final String PKG_YOUTUBE = "com.google.android.youtube";
     private static final String PKG_ZLINK = "com.zjinnova.zlink";
 
+    // Garante que o aquecimento em 2o plano (Waze + retomada da ultima midia) rode 1x ao ligar/abrir o launcher
+    private static boolean sBootAutoStartDone = false;
+
     private static final class AppEntry {
         final String label;
         final String packageName;
@@ -203,6 +206,85 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         applyTheme();
         loadInstalledAppsAsync();
         startGpsUpdates();
+        scheduleBackgroundBootAutoStart();
+    }
+
+    /**
+     * Rotina automatica ao iniciar a central:
+     * 1) Deixa o Waze ja em execucao no segundo plano (sem ficar na tela do Waze nem em tela cheia)
+     * 2) Retoma automaticamente a ultima musica ou video utilizado no segundo plano
+     * 3) Mantem sempre a Pagina Inicial (Home) visivel na tela!
+     */
+    private void scheduleBackgroundBootAutoStart() {
+        if (sBootAutoStartDone) return;
+        sBootAutoStartDone = true;
+        MediaBridgeService.allowAutoReturnHome();
+
+        mHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                boolean wazeNeedsWake = isInstalled(PKG_WAZE) && !isProcessRunning(PKG_WAZE);
+                long mediaResumeDelay = 500L;
+
+                if (wazeNeedsWake) {
+                    mediaResumeDelay = 2700L;
+                    try {
+                        Intent wazeIntent = getPackageManager().getLaunchIntentForPackage(PKG_WAZE);
+                        if (wazeIntent != null) {
+                            wazeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                            startActivity(wazeIntent);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    // Devolve a Pagina Inicial rapidamente enquanto o Waze permanece rodando em 2o plano
+                    mHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            MediaBridgeService.bringHomeToFrontIfAllowed(MainActivity.this);
+                        }
+                    }, 1500L);
+                    mHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            MediaBridgeService.bringHomeToFrontIfAllowed(MainActivity.this);
+                        }
+                    }, 2400L);
+                    mHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            MediaBridgeService.bringHomeToFrontIfAllowed(MainActivity.this);
+                        }
+                    }, 3600L);
+                }
+
+                // Retoma a ultima musica ou video automaticamente em 2o plano mantendo a Home na tela
+                mHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!MediaBridgeService.isCurrentlyPlaying()) {
+                            MediaBridgeService.resumeLastMediaApp(MainActivity.this, null);
+                        }
+                    }
+                }, mediaResumeDelay);
+            }
+        }, 1600L);
+    }
+
+    private boolean isProcessRunning(String targetPkg) {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return false;
+            List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+            if (procs == null) return false;
+            for (ActivityManager.RunningAppProcessInfo p : procs) {
+                if (p.pkgList == null) continue;
+                for (String pkg : p.pkgList) {
+                    if (targetPkg.equals(pkg)) return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     @Override
@@ -1676,6 +1758,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     }
 
     private void launchPackageWithFallback(String primary, String fallback, String label) {
+        MediaBridgeService.cancelAutoReturnHome();
         DockOverlayService.launchAppInFrame(
                 this, primary, fallback, label, mCustomPkg, mCustomLabel, mNightMode);
     }

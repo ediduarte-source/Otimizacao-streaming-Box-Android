@@ -448,14 +448,52 @@ public class MediaBridgeService extends NotificationListenerService {
         resumeLastMediaApp(ctx, null);
     }
 
+    private static volatile boolean sAutoReturnCancelled = false;
+
+    public static void cancelAutoReturnHome() {
+        sAutoReturnCancelled = true;
+    }
+
+    public static void allowAutoReturnHome() {
+        sAutoReturnCancelled = false;
+    }
+
     /**
-     * Retoma o ultimo aplicativo de midia utilizado exatamente na faixa em que estava tocando,
-     * mesmo apos reiniciar a box:
-     * 1) Envia ACTION_MEDIA_BUTTON (KEYCODE_MEDIA_PLAY) diretamente ao receptor do app
-     * 2) Se o app nao iniciar reproducao em 1.4s, inicializa o app brevemente e dispara Play automaticamente.
+     * Traz a pagina inicial (MainActivity) imediatamente de volta para frente sem animacao
+     * e garantindo que nenhum overlay/tela cheia fique por cima.
+     */
+    public static void bringHomeToFront(Context ctx) {
+        if (ctx == null) return;
+        DockOverlayService.forceHide(ctx);
+        try {
+            Intent home = new Intent(ctx, MainActivity.class);
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            ctx.startActivity(home);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * So devolve para a Home se o usuario nao tiver aberto manualmente outro app na dock.
+     */
+    public static void bringHomeToFrontIfAllowed(Context ctx) {
+        if (sAutoReturnCancelled) return;
+        bringHomeToFront(ctx);
+    }
+
+    /**
+     * Retoma o ultimo aplicativo de midia (musica ou video) exatamente na faixa em que estava tocando,
+     * mantendo TUDO em segundo plano e sempre preservando a Pagina Inicial (Home) na tela:
+     * 1) Tenta acordar o MediaButtonReceiver em 2o plano sem sair da Home
+     * 2) Se o player ainda estiver frio apos reinicio da box, inicializa brevemente sem tela cheia,
+     *    dispara Play e traz a Home de volta para frente automaticamente!
      */
     public static void resumeLastMediaApp(final Context ctx, String preferredPkg) {
         if (ctx == null) return;
+        allowAutoReturnHome();
         final Context appCtx = ctx.getApplicationContext();
         final String targetPkg = resolveResumePackage(appCtx, preferredPkg);
         if (targetPkg == null) {
@@ -463,16 +501,18 @@ public class MediaBridgeService extends NotificationListenerService {
             return;
         }
         final String friendly = resolveFriendlyAppNameStatic(targetPkg);
-        Toast.makeText(appCtx, "▶ Retomando " + friendly + "...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(appCtx, "▶ Retomando " + friendly + " em 2º plano...", Toast.LENGTH_SHORT).show();
 
-        // Passo 1: Acorda o MediaButtonReceiver do app diretamente em 2o plano
+        // Passo 1: Acorda o MediaButtonReceiver do app diretamente em 2o plano (nao sai da Home!)
         sendDirectedMediaPlay(appCtx, targetPkg);
         sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY);
 
-        // Passo 2: Se nao estiver tocando apos 1.4s (ex: cold boot), abre o app para inicializar o player e dispara Play
+        // Passo 2: Se nao estiver tocando apos 1.4s (ex: cold boot), inicializa o player brevemente,
+        // dispara Play e devolve imediatamente o foco para a Pagina Inicial (Home)!
         MAIN.postDelayed(new Runnable() {
             @Override
             public void run() {
+                if (sAutoReturnCancelled) return;
                 MediaBridgeService svc = sInstance;
                 if (svc != null) svc.refreshSessions();
                 if (isCurrentlyPlaying()) return;
@@ -480,48 +520,89 @@ public class MediaBridgeService extends NotificationListenerService {
                 try {
                     Intent launch = appCtx.getPackageManager().getLaunchIntentForPackage(targetPkg);
                     if (launch != null) {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                         appCtx.startActivity(launch);
                     }
                 } catch (Throwable ignored) {
                 }
 
-                // Tenta Play assim que o player inicializar (1.6s e 3.2s depois)
-                MAIN.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        triggerPlayForPackage(appCtx, targetPkg);
-                    }
-                }, 1600L);
-                MAIN.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!isCurrentlyPlaying()) {
-                            triggerPlayForPackage(appCtx, targetPkg);
-                        }
-                    }
-                }, 3200L);
+                // Tenta Play assim que o player inicializar e retorna para a Home automaticamente!
+                pollPlayAndReturnHome(appCtx, targetPkg, 0);
             }
         }, 1400L);
     }
 
-    private static void triggerPlayForPackage(Context ctx, String targetPkg) {
+    private static void pollPlayAndReturnHome(final Context appCtx, final String targetPkg, final int attempt) {
+        final long delayMs = (attempt == 0) ? 1400L : 700L;
+        MAIN.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (sAutoReturnCancelled) return;
+                triggerPlayForPackage(appCtx, targetPkg, attempt >= 1);
+                boolean playing = isCurrentlyPlaying();
+                if (playing || attempt >= 4) {
+                    // Volta para a Pagina Inicial mantendo a midia tocando em 2o plano!
+                    bringHomeToFrontIfAllowed(appCtx);
+                    // Checagem de seguranca: garante que a midia nao pausou ao ir para 2o plano
+                    MAIN.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (sAutoReturnCancelled) return;
+                            if (!isCurrentlyPlaying()) {
+                                triggerPlayForPackage(appCtx, targetPkg, true);
+                            }
+                            bringHomeToFrontIfAllowed(appCtx);
+                        }
+                    }, 900L);
+                    MAIN.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            bringHomeToFrontIfAllowed(appCtx);
+                        }
+                    }, 1800L);
+                } else {
+                    pollPlayAndReturnHome(appCtx, targetPkg, attempt + 1);
+                }
+            }
+        }, delayMs);
+    }
+
+    private static void triggerPlayForPackage(Context ctx, String targetPkg, boolean forceBroadcast) {
         MediaBridgeService svc = sInstance;
+        boolean invokedTargetController = false;
         if (svc != null) {
             svc.refreshSessions();
-            if (svc.mActiveController != null) {
+            MediaController targetCtrl = svc.mActiveController;
+            if (svc.mSessionManager != null && targetPkg != null) {
                 try {
-                    PlaybackState ps = svc.mActiveController.getPlaybackState();
-                    if (ps == null || ps.getState() != PlaybackState.STATE_PLAYING) {
-                        svc.mActiveController.getTransportControls().play();
+                    ComponentName cn = new ComponentName(svc, MediaBridgeService.class);
+                    List<MediaController> all = svc.mSessionManager.getActiveSessions(cn);
+                    if (all != null) {
+                        for (MediaController c : all) {
+                            if (targetPkg.equals(c.getPackageName())) {
+                                targetCtrl = c;
+                                break;
+                            }
+                        }
                     }
-                    return;
+                } catch (Throwable ignored) {
+                }
+            }
+            if (targetCtrl != null) {
+                try {
+                    PlaybackState ps = targetCtrl.getPlaybackState();
+                    if (ps == null || ps.getState() != PlaybackState.STATE_PLAYING) {
+                        targetCtrl.getTransportControls().play();
+                    }
+                    invokedTargetController = (targetPkg == null || targetPkg.equals(targetCtrl.getPackageName()));
                 } catch (Throwable ignored) {
                 }
             }
         }
-        sendDirectedMediaPlay(ctx, targetPkg);
-        sendMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY);
+        if (!invokedTargetController || forceBroadcast) {
+            sendDirectedMediaPlay(ctx, targetPkg);
+            sendMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY);
+        }
     }
 
     private static void sendDirectedMediaPlay(Context ctx, String pkg) {
@@ -1060,8 +1141,23 @@ public class MediaBridgeService extends NotificationListenerService {
                 }
             }
             if (best == null) {
+                String savedPkg = null;
+                try {
+                    savedPkg = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LAST_PKG, null);
+                } catch (Throwable ignored) {
+                }
+                if (savedPkg != null) {
+                    for (MediaController c : controllers) {
+                        if (savedPkg.equals(c.getPackageName())) {
+                            best = c;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (best == null) {
                 for (MediaController c : controllers) {
-                    if ("com.apple.android.music".equals(c.getPackageName())) {
+                    if (PKG_APPLE_MUSIC.equals(c.getPackageName())) {
                         best = c;
                         break;
                     }

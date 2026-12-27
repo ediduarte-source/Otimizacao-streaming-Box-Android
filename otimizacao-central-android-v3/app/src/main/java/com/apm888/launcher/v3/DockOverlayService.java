@@ -166,6 +166,18 @@ public class DockOverlayService extends Service {
         }
     }
 
+    public static void forceHide(Context ctx) {
+        if (ctx == null) return;
+        sInFullscreenMode = false;
+        Intent i = new Intent(ctx, DockOverlayService.class);
+        i.setAction(ACTION_HIDE);
+        i.putExtra(EXTRA_FORCE_HIDE, true);
+        try {
+            ctx.startService(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static boolean launchAppInFrame(Context ctx, String primaryPkg, String fallbackPkg,
                                            String label, String customPkg, String customLabel,
                                            boolean nightMode) {

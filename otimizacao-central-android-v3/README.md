@@ -1,27 +1,28 @@
-# Otimização Central Android — APM888 v3.7.4 (Ultra-Leve + Launcher Nativa)
+# Otimização Central Android — APM888 v3.7.5 (Ultra-Leve + Launcher Nativa)
 
-Versão **v3.7.4** dedicada à **Streaming Box APM888 (`ss80x_64` | `APM888-NA-00-00` | Android 9 | Qualcomm Snapdragon 450 `SDM450` / Adreno 506 | 4 GB RAM | Tela 7" `1024×600`)**.
+Versão **v3.7.5** dedicada à **Streaming Box APM888 (`ss80x_64` | `APM888-NA-00-00` | Android 9 | Qualcomm Snapdragon 450 `SDM450` / Adreno 506 | 4 GB RAM | Tela 7" `1024×600`)**.
 
 Ao instalar a **v3**, o instalador automático **desativa (de forma 100% reversível)** os serviços desnecessários da box, instala a **APM888 Launcher v3 nativa (~61 KB)**, ativa leitura em tempo real de mídia/rotas/radares, habilita janelas **Freeform Real** (sem sobreposição da dock), ativa o fechamento automático da oferta do RadarBot e protege Waze, RadarBot, Apple Music, Amazon Music, YouTube e ZLink contra encerramento de RAM.
 
-## Destaques da v3.7.4
+## Destaques da v3.7.5
 
-| Recurso | v2 (Launcher externa) | v3.7.4 (Nativa APM888) |
+| Recurso | v2 (Launcher externa) | v3.7.5 (Nativa APM888) |
 | :--- | :--- | :--- |
-| **Tamanho do APK** | ~37 MB (DUDU Launcher) | **~61 KB** (Java/Android API 28 puro, zero AndroidX) |
+| **Tamanho do APK** | ~37 MB (DUDU Launcher) | **~62 KB** (Java/Android API 28 puro, zero AndroidX) |
 | **RAM Livre na Home** | ~1,1 GB | **~1,5 – 2,0 GB livres** |
+| **Início Automático em 2º Plano** | Não possui | Ao ligar/voltar, **deixa o Waze rodando** e **retoma a última música ou vídeo** em 2º plano, mantendo sempre a **Página Inicial** visível (sem tela cheia) |
 | **Proporção da Home** | Fixa | **45% Navegação / 55% Mídia** com fontes automotivas ampliadas |
 | **Apps na Dock** | Tela cheia sobreposta | **Freeform Real (`windowingMode=5`)**: apps redimensionam exatamente na área delimitada |
 | **Tela Cheia 100%** | Não possui | Botão **`⛶ Full`** logo após a data + botão flutuante arrastável **`⤡`** para restaurar |
 | **Trajeto & Radares na Home** | Não possui | Leitura ao vivo de **Waze / Google Maps** (`RemoteViews` + tela) e **RadarBot** |
 | **RadarBot sem distração** | Oferta manual | **`RadarDismissService`** fecha automaticamente a tela inicial de assinatura (`RCPaywallActivity`) |
-| **Player & Letras** | Básico | Capa real, **Retomada Inteligente** no Play após reinício (Apple Music, Amazon Music, YT Music, Spotify), **Letra Sincronizada** casada por duração real (`LRCLIB.net`) + ajuste fino `−0.5s`/`+0.5s` e modo **Vídeo no slot** |
+| **Player & Letras** | Básico | Capa real, **Retomada Inteligente em 2º plano** no Play e no boot (Apple Music, Amazon Music, YT Music, Spotify, YouTube), **Letra Sincronizada** casada por duração real (`LRCLIB.net`) + ajuste fino `−0.5s`/`+0.5s` e modo **Vídeo no slot** |
 | **Turbo RAM na barra** | Não possui | **Medidor de RAM livre ao vivo + limpeza 1 toque** |
 | **Áudio / ZLink** | Manual | `com.android.musicfx` desativado (áudio flat; EQ na central) e preservação do ZLink OEM `xiaoqiang` (`v5.2.30`) |
 
 ## Estrutura do Projeto v3
 
-- [`dist/APM888-Launcher-v3.apk`](dist/APM888-Launcher-v3.apk) — APK **v3.7.4** compilado, alinhado (`zipalign`) e assinado (v1+v2), pronto para Android 9.
+- [`dist/APM888-Launcher-v3.apk`](dist/APM888-Launcher-v3.apk) — APK **v3.7.5** compilado, alinhado (`zipalign`) e assinado (v1+v2), pronto para Android 9.
 - [`app/`](app/) — Código-fonte Android nativo (`MainActivity.java`, `DockOverlayService.java`, `MediaBridgeService.java`, `RadarDismissService.java`, `LyricsFetcher.java`, `AndroidManifest.xml`).
 - [`scripts/instalar-v3-apm888.sh`](scripts/instalar-v3-apm888.sh) — **Instalador 100% automático** para macOS/Linux (Debloat Seguro + Instalação + Permissões + Freeform + Acessibilidade preservando `TinkerCore` + Home padrão + ART `speed-profile`).
 - [`scripts/instalar-v3-apm888.bat`](scripts/instalar-v3-apm888.bat) — Instalador automático para Windows.
