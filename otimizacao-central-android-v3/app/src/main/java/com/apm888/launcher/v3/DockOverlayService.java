@@ -599,7 +599,7 @@ public class DockOverlayService extends Service {
 
         TextView star = new TextView(this);
         star.setText("★");
-        star.setTextColor(0xCCFCD34D);
+        star.setTextColor(0xCC38BDF8);
         star.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         star.setGravity(Gravity.CENTER);
         mBtnCustomWrap.addView(star);
@@ -746,19 +746,19 @@ public class DockOverlayService extends Service {
         mDockView.setBackgroundColor(mNightMode ? 0xFF0B1120 : 0xFF0F1D30);
         mTopBarView.setBackgroundColor(mNightMode ? 0xFF0D1526 : 0xFF172A45);
         mDateText.setTextColor(mNightMode ? 0xFF94A3B8 : 0xFFE2E8F0);
-        mThemeBtn.setText(mNightMode ? "🌙 Noite" : "☀️ Dia");
+        mThemeBtn.setText(mNightMode ? "Noite" : "Dia");
         mBtnCustomLabel.setText(mCustomLabel);
 
         styleBtn(mBtnHome, false, 0xFF38BDF8);
-        styleBtn(mBtnWaze, PKG_WAZE.equals(mActivePkg) || PKG_MAPS.equals(mActivePkg), 0xFF22D3EE);
-        styleBtn(mBtnMusic, PKG_APPLE_MUSIC.equals(mActivePkg), 0xFFFB7185);
-        styleBtn(mBtnYoutube, PKG_YOUTUBE.equals(mActivePkg), 0xFFEF4444);
+        styleBtn(mBtnWaze, PKG_WAZE.equals(mActivePkg) || PKG_MAPS.equals(mActivePkg), 0xFF38BDF8);
+        styleBtn(mBtnMusic, PKG_APPLE_MUSIC.equals(mActivePkg), 0xFF38BDF8);
+        styleBtn(mBtnYoutube, PKG_YOUTUBE.equals(mActivePkg), 0xFF38BDF8);
         styleBtn(mBtnApps, false, 0xFF38BDF8);
 
         boolean customActive = mCustomPkg.equals(mActivePkg);
         mBtnCustomWrap.setBackground(customActive
-                ? roundedBg(0x2EFBBF24, 14, 0x88FCD34D, 1)
-                : roundedBg(0x14FFFFFF, 14, 0x26FBBF24, 1));
+                ? roundedBg(0x3338BDF8, 14, 0x8838BDF8, 1)
+                : roundedBg(0x14FFFFFF, 14, 0x3338BDF8, 1));
     }
 
     private void styleBtn(TextView btn, boolean active, int accent) {

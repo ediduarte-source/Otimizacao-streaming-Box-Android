@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icone vetorial da nova home (tint aplicado em codigo). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1 18h3v2H1zM5 14h3v6H5zM11 10h3v10h-3zM17 4h3v16h-3z"/>
+</vector>

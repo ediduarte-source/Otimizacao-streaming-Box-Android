@@ -1,8 +1,19 @@
-# Otimização Central Android — APM888 v3.7.5 (Ultra-Leve + Launcher Nativa)
+# Otimização Central Android — APM888 v3.8.0 (Ultra-Leve + Launcher Nativa)
 
-Versão **v3.7.5** dedicada à **Streaming Box APM888 (`ss80x_64` | `APM888-NA-00-00` | Android 9 | Qualcomm Snapdragon 450 `SDM450` / Adreno 506 | 4 GB RAM | Tela 7" `1024×600`)**.
+Versão **v3.8.0** dedicada à **Streaming Box APM888 (`ss80x_64` | `APM888-NA-00-00` | Android 9 | Qualcomm Snapdragon 450 `SDM450` / Adreno 506 | 4 GB RAM | Tela 7" `1024×600`)**.
 
 Ao instalar a **v3**, o instalador automático **desativa (de forma 100% reversível)** os serviços desnecessários da box, instala a **APM888 Launcher v3 nativa (~61 KB)**, ativa leitura em tempo real de mídia/rotas/radares, habilita janelas **Freeform Real** (sem sobreposição da dock), ativa o fechamento automático da oferta do RadarBot e protege Waze, RadarBot, Apple Music, Amazon Music, YouTube e ZLink contra encerramento de RAM.
+
+## Nova home v3.8.0 (design aprovado em protótipo)
+
+- **Um acento + cor semântica:** azul como acento único; verde = ok, âmbar = atenção, vermelho **só** para radar/alerta. Saiu o arco-íris decorativo (rosa/roxo/ciano).
+- **Ícones vetoriais** (`res/drawable/ic_*.xml`) na dock, controles de mídia e topbar, no lugar de glifos/emoji.
+- **Leitura ao volante:** manobra/rota a 30sp, título da música a 21sp, letra atual a 20sp (anterior/próxima a 15sp), relógio a 28sp.
+- **Alvos ≥ 48dp com ripple** e `contentDescription`: pills da topbar, ajuste ±0,5s da letra, botão Fixar da gaveta de apps; play a 72dp.
+- **Topbar enxuta:** hora, data, rede e tema dia/noite. O medidor/Turbo RAM saiu da home e vive no painel **Apps** (mesma função, um toque).
+- **Radar dominante:** com alerta ativo, o card de radar cresce (título a 32sp, fundo vermelho), a coluna de navegação vai a 52% e a mídia compacta (capa menor) **sem esconder a letra** — a letra sincronizada fica sempre visível, sem modo de recolhimento.
+- Mantidos: dock esquerda, divisão ~45/55, tema dia/noite, Freeform/fullscreen, retomada inteligente e toda a lógica de mídia/navegação/radar.
+- **APK:** o `dist/APM888-Launcher-v3.apk` ainda é o binário v3.7.5; recompilar com `scripts/build-apk.sh` na máquina com o toolchain Android para gerar o v3.8.0.
 
 ## Destaques da v3.7.5
 
@@ -17,7 +28,7 @@ Ao instalar a **v3**, o instalador automático **desativa (de forma 100% revers�
 | **Trajeto & Radares na Home** | Não possui | Leitura ao vivo de **Waze / Google Maps** (`RemoteViews` + tela) e **RadarBot** |
 | **RadarBot sem distração** | Oferta manual | **`RadarDismissService`** fecha automaticamente a tela inicial de assinatura (`RCPaywallActivity`) |
 | **Player & Letras** | Básico | Capa real, **Retomada Inteligente em 2º plano** no Play e no boot (Apple Music, Amazon Music, YT Music, Spotify, YouTube), **Letra Sincronizada** casada por duração real (`LRCLIB.net`) + ajuste fino `−0.5s`/`+0.5s` e modo **Vídeo no slot** |
-| **Turbo RAM na barra** | Não possui | **Medidor de RAM livre ao vivo + limpeza 1 toque** |
+| **Turbo RAM** | Não possui | **Medidor de RAM livre + limpeza 1 toque** (v3.8: no painel Apps, fora da topbar) |
 | **Áudio / ZLink** | Manual | `com.android.musicfx` desativado (áudio flat; EQ na central) e preservação do ZLink OEM `xiaoqiang` (`v5.2.30`) |
 
 ## Estrutura do Projeto v3
