@@ -979,7 +979,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mLyricsContainer = new LinearLayout(this);
         mLyricsContainer.setOrientation(LinearLayout.VERTICAL);
         mLyricsContainer.setGravity(Gravity.CENTER_VERTICAL);
-        mLyricsContainer.setPadding(dp(14), dp(8), dp(14), dp(8));
+        mLyricsContainer.setPadding(dp(14), dp(6), dp(14), dp(6));
         mLyricsContainer.setBackground(roundedBg(0x45000000, 14, 0x3338BDF8, 1));
         LinearLayout.LayoutParams lyrBoxLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -1043,7 +1043,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mLyricPrev = new TextView(this);
         mLyricPrev.setText("");
         mLyricPrev.setTextColor(0x73CBD5E1);
-        mLyricPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        mLyricPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        mLyricPrev.setIncludeFontPadding(false);
         mLyricPrev.setSingleLine(true);
         mLyricPrev.setEllipsize(TextUtils.TruncateAt.END);
         mLyricPrev.setPadding(0, dp(4), 0, dp(2));
@@ -1052,17 +1053,19 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mLyricCurrent = new TextView(this);
         mLyricCurrent.setText("Reproduza uma música para ver a letra sincronizada");
         mLyricCurrent.setTextColor(Color.WHITE);
-        mLyricCurrent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        mLyricCurrent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        mLyricCurrent.setIncludeFontPadding(false);
         mLyricCurrent.setTypeface(Typeface.DEFAULT_BOLD);
         mLyricCurrent.setMaxLines(2);
         mLyricCurrent.setEllipsize(TextUtils.TruncateAt.END);
-        mLyricCurrent.setLineSpacing(dp(2), 1f);
+        mLyricCurrent.setLineSpacing(dp(1), 1f);
         mLyricsContainer.addView(mLyricCurrent);
 
         mLyricNext = new TextView(this);
         mLyricNext.setText("");
         mLyricNext.setTextColor(0x99CBD5E1);
-        mLyricNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        mLyricNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        mLyricNext.setIncludeFontPadding(false);
         mLyricNext.setSingleLine(true);
         mLyricNext.setEllipsize(TextUtils.TruncateAt.END);
         mLyricNext.setPadding(0, dp(3), 0, 0);
