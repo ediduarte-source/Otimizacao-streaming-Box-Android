@@ -30,7 +30,7 @@ public class RadarDismissService extends AccessibilityService {
     private static final String PKG_RADAR = "com.vialsoft.radarbot_free";
     private static final String PKG_WAZE = "com.waze";
     private static final String PKG_MAPS = "com.google.android.apps.maps";
-    private static final long COOLDOWN_MS = 3500L;
+    private static final long COOLDOWN_MS = 1200L;
     private static final long NAV_SCAN_INTERVAL_MS = 1800L;
     private static final int MAX_DEPTH = 40;
 
@@ -164,9 +164,9 @@ public class RadarDismissService extends AccessibilityService {
     private void schedulePaywallBackDismiss() {
         cancelRadarPending();
         // 3 tentativas escalonadas: assim que MainActivity assumir o foco, mOnPaywall vira false e cancela as demais!
-        mHandler.postDelayed(mPaywallBackRunnable, 700L);
-        mHandler.postDelayed(mPaywallBackRunnable, 1900L);
-        mHandler.postDelayed(mPaywallBackRunnable, 3400L);
+        mHandler.postDelayed(mPaywallBackRunnable, 250L);
+        mHandler.postDelayed(mPaywallBackRunnable, 800L);
+        mHandler.postDelayed(mPaywallBackRunnable, 1600L);
     }
 
     private void inspectRadarContentAndDismiss(boolean allowBackFallback) {
@@ -206,7 +206,7 @@ public class RadarDismissService extends AccessibilityService {
                 mLastPaywallActionMs = now;
             } else if (!mContentRetryScheduled) {
                 mContentRetryScheduled = true;
-                mHandler.postDelayed(mDelayedContentCheck, 900L);
+                mHandler.postDelayed(mDelayedContentCheck, 500L);
             }
         } catch (Throwable ignored) {
         } finally {
