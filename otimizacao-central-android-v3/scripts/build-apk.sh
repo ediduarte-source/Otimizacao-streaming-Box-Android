@@ -44,7 +44,7 @@ echo "[2/6] Linkando recursos e gerando R.java (aapt2 link)..."
 echo "[3/6] Compilando Java nativo (javac --release 8)..."
 find "${APP_DIR}/src/main/java" "${BUILD_DIR}/gen" -name "*.java" > "${BUILD_DIR}/sources.txt"
 "${JAVAC}" \
-  -source 8 -target 8 \
+  -source 8 -target 8 -encoding UTF-8 \
   -classpath "${ANDROID_JAR}" \
   -d "${BUILD_DIR}/obj" \
   @"${BUILD_DIR}/sources.txt"
