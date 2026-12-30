@@ -149,6 +149,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private TextView mRadarInfoBadge;
     private TextView mRadarInfoTitle;
     private TextView mRadarInfoDetail;
+    private TextView mRadarLimitSign;
 
     // Media UI
     private TextView mMediaAppLabel;
@@ -573,7 +574,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         setPillIcon(mNetBadge, R.drawable.ic_signal, COLOR_OK);
         mTopBar.addView(mNetBadge);
 
-        mRadarBadge = makePill("RadarBot", 0x14FFFFFF, COLOR_TEXT);
+        mRadarBadge = makePill("Radar", 0x14FFFFFF, COLOR_TEXT);
         setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_TEXT_DIM);
         makeTouchable(mRadarBadge, "Abrir RadarBot");
         mRadarBadge.setOnClickListener(new View.OnClickListener() {
@@ -748,9 +749,10 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         mNavCard.addView(mNavInfoCard, navInfoLp);
 
-        // ---- Linha 2: Card de Radares (RadarBot Ao Vivo, largura cheia) ----
+        // ---- Linha 2: Card de alerta de radar (sem marca, com placa de limite) ----
         mRadarInfoCard = new LinearLayout(this);
-        mRadarInfoCard.setOrientation(LinearLayout.VERTICAL);
+        mRadarInfoCard.setOrientation(LinearLayout.HORIZONTAL);
+        mRadarInfoCard.setGravity(Gravity.CENTER_VERTICAL);
         mRadarInfoCard.setPadding(dp(12), dp(10), dp(12), dp(10));
         mRadarInfoCard.setBackground(touchBg(0x14FFFFFF, 14, 0x33FFFFFF, 1));
         makeTouchable(mRadarInfoCard, "Abrir RadarBot");
@@ -761,22 +763,27 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             }
         });
 
+        LinearLayout radarTextCol = new LinearLayout(this);
+        radarTextCol.setOrientation(LinearLayout.VERTICAL);
+        mRadarInfoCard.addView(radarTextCol,
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         mRadarInfoBadge = new TextView(this);
-        mRadarInfoBadge.setText("RADARES • RADARBOT");
+        mRadarInfoBadge.setText("ALERTA DE RADAR");
         mRadarInfoBadge.setTextColor(COLOR_TEXT_DIM);
         mRadarInfoBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mRadarInfoBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        mRadarInfoCard.addView(mRadarInfoBadge);
+        radarTextCol.addView(mRadarInfoBadge);
 
         mRadarInfoTitle = new TextView(this);
-        mRadarInfoTitle.setText("RadarBot em espera");
+        mRadarInfoTitle.setText("Sem alerta no momento");
         mRadarInfoTitle.setTextColor(Color.WHITE);
         mRadarInfoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         mRadarInfoTitle.setTypeface(Typeface.DEFAULT_BOLD);
         mRadarInfoTitle.setMaxLines(2);
         mRadarInfoTitle.setEllipsize(TextUtils.TruncateAt.END);
         mRadarInfoTitle.setPadding(0, dp(3), 0, 0);
-        mRadarInfoCard.addView(mRadarInfoTitle);
+        radarTextCol.addView(mRadarInfoTitle);
 
         mRadarInfoDetail = new TextView(this);
         mRadarInfoDetail.setText("Toque para abrir alertas em tempo real");
@@ -785,7 +792,25 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mRadarInfoDetail.setMaxLines(2);
         mRadarInfoDetail.setEllipsize(TextUtils.TruncateAt.END);
         mRadarInfoDetail.setPadding(0, dp(2), 0, 0);
-        mRadarInfoCard.addView(mRadarInfoDetail);
+        radarTextCol.addView(mRadarInfoDetail);
+
+        // Placa circular de limite (estilo sinalizacao): so aparece em alerta
+        // quando o limite daquele radar veio no texto do alerta.
+        mRadarLimitSign = new TextView(this);
+        mRadarLimitSign.setGravity(Gravity.CENTER);
+        mRadarLimitSign.setTextColor(0xFF111827);
+        mRadarLimitSign.setTypeface(Typeface.DEFAULT_BOLD);
+        mRadarLimitSign.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        mRadarLimitSign.setLineSpacing(0f, 0.9f);
+        GradientDrawable signBg = new GradientDrawable();
+        signBg.setShape(GradientDrawable.OVAL);
+        signBg.setColor(Color.WHITE);
+        signBg.setStroke(dp(6), 0xFFDC2626);
+        mRadarLimitSign.setBackground(signBg);
+        mRadarLimitSign.setVisibility(View.GONE);
+        LinearLayout.LayoutParams signLp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        signLp.setMargins(dp(10), 0, 0, 0);
+        mRadarInfoCard.addView(mRadarLimitSign, signLp);
 
         LinearLayout.LayoutParams radarLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1700,30 +1725,51 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             setPillIcon(mRadarBadge, R.drawable.ic_warning, Color.WHITE);
             mRadarBadge.setBackground(touchBg(0xDDDC2626, 16, 0xFFFFFFFF, 1));
             mRadarBadge.setTextColor(Color.WHITE);
+            updateRadarLimitSign(radar.speedLimitKmh, true);
             setRadarDominant(true);
         } else if (radar.serviceRunning) {
             mRadarInfoCard.setBackground(touchBg(0x1434D399, 14, 0x5534D399, 1));
-            mRadarInfoBadge.setText("RADARBOT ATIVO");
+            mRadarInfoBadge.setText("MONITORANDO RADARES");
             mRadarInfoBadge.setTextColor(COLOR_OK);
             mRadarInfoTitle.setText(radar.title);
             mRadarInfoDetail.setText(radar.detail);
-            mRadarBadge.setText("RadarBot ON");
+            mRadarBadge.setText("Radar ON");
             setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_OK);
             mRadarBadge.setBackground(touchBg(0x1434D399, 16, 0x5534D399, 1));
             mRadarBadge.setTextColor(COLOR_OK);
+            updateRadarLimitSign(0, false);
             setRadarDominant(false);
         } else {
             mRadarInfoCard.setBackground(touchBg(0x14FFFFFF, 14, 0x33FFFFFF, 1));
-            mRadarInfoBadge.setText("RADARES • RADARBOT");
+            mRadarInfoBadge.setText("ALERTA DE RADAR");
             mRadarInfoBadge.setTextColor(COLOR_TEXT_DIM);
-            mRadarInfoTitle.setText("RadarBot em espera");
+            mRadarInfoTitle.setText("Sem alerta no momento");
             mRadarInfoDetail.setText("Toque aqui para abrir alertas de radar");
             boolean hasRadar = isInstalled(PKG_RADAR_FREE) || isInstalled(PKG_RADAR_PRO);
-            mRadarBadge.setText(hasRadar ? "RadarBot" : "Sem Radar");
+            mRadarBadge.setText(hasRadar ? "Radar" : "Sem radar");
             setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_TEXT_DIM);
             mRadarBadge.setBackground(touchBg(0x14FFFFFF, 16, 0x33FFFFFF, 1));
             mRadarBadge.setTextColor(COLOR_TEXT);
+            updateRadarLimitSign(0, false);
             setRadarDominant(false);
+        }
+    }
+
+    /** Placa de limite do radar especifico; sem limite no alerta, nao inventa. */
+    private void updateRadarLimitSign(int limitKmh, boolean dominant) {
+        if (mRadarLimitSign == null) return;
+        if (limitKmh > 0) {
+            mRadarLimitSign.setText(limitKmh + "\nkm/h");
+            mRadarLimitSign.setContentDescription("Limite de velocidade do radar: " + limitKmh + " km/h");
+            int size = dp(dominant ? 92 : 76);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) mRadarLimitSign.getLayoutParams();
+            lp.width = size;
+            lp.height = size;
+            mRadarLimitSign.setLayoutParams(lp);
+            mRadarLimitSign.setTextSize(TypedValue.COMPLEX_UNIT_SP, dominant ? 30 : 26);
+            mRadarLimitSign.setVisibility(View.VISIBLE);
+        } else {
+            mRadarLimitSign.setVisibility(View.GONE);
         }
     }
 

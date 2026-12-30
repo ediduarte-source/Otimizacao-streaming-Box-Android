@@ -186,7 +186,7 @@ public class RadarDismissService extends AccessibilityService {
                 inspectRadarContentAndDismiss(false);
                 if (!mOnPaywall) {
                     MediaBridgeService.pushExternalRadarAlert(
-                            true, false, "RadarBot ativo", "Monitorando radares ao vivo");
+                            true, false, "Monitorando radares", "Alertas de radar ao vivo");
                 }
                 return;
             }
@@ -280,9 +280,17 @@ public class RadarDismissService extends AccessibilityService {
                     mContentRetryScheduled = false;
                 }
                 if (scan.radarAlertTitle != null) {
+                    String detail = scan.radarAlertDetail != null
+                            ? scan.radarAlertDetail : "Reduza a velocidade";
+                    // Anexa o limite capturado p/ o card exibir a placa do radar.
+                    if (scan.radarLimitText != null
+                            && !detail.toLowerCase(Locale.ROOT).contains("km/h")) {
+                        String lim = scan.radarLimitText.trim();
+                        if (!lim.toLowerCase(Locale.ROOT).contains("km/h")) lim = lim + " km/h";
+                        detail = detail + " • Limite " + lim;
+                    }
                     MediaBridgeService.pushExternalRadarAlert(
-                            true, true, scan.radarAlertTitle,
-                            scan.radarAlertDetail != null ? scan.radarAlertDetail : "Reduza a velocidade");
+                            true, true, scan.radarAlertTitle, detail);
                 }
                 return;
             }
@@ -633,6 +641,7 @@ public class RadarDismissService extends AccessibilityService {
         AccessibilityNodeInfo dismissNode = null;
         String radarAlertTitle = null;
         String radarAlertDetail = null;
+        String radarLimitText = null;
     }
 
     private void traverse(AccessibilityNodeInfo node, int depth, ScanResult out) {
@@ -686,6 +695,14 @@ public class RadarDismissService extends AccessibilityService {
                     || text.matches(".*\\b[2-9][0]\\s*km/h\\b.*")
                     || text.matches(".*\\b1[0-2]0\\s*km/h\\b.*"))) {
                 out.radarAlertDetail = rawText;
+            }
+            // Limite do radar: texto "60 km/h" ou numero isolado da placa
+            // circular do overlay (20-120, multiplo de 10).
+            if (out.radarLimitText == null
+                    && (text.matches(".*\\b[2-9][0]\\s*km/h\\b.*")
+                    || text.matches(".*\\b1[0-2]0\\s*km/h\\b.*")
+                    || rawText.matches("[2-9]0|1[0-2]0"))) {
+                out.radarLimitText = rawText;
             }
         }
 
