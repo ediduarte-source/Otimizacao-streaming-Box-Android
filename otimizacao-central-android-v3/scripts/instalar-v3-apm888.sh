@@ -190,6 +190,21 @@ echo "[8/8] Abrindo APM888 Launcher v3 na tela e validando RAM..."
 "${ADB_CMD[@]}" shell am start -a android.intent.action.MAIN -c android.intent.category.HOME com.apm888.launcher.v3/.MainActivity >/dev/null
 "${ADB_CMD[@]}" shell free -m
 
+# ADB Wi-Fi sempre ligado (inclusive apos reboot): propriedade persistente
+# que o adbd le ao subir. Fica por ULTIMO porque reiniciar o adbd derruba
+# a conexao atual. O launcher (AdbWifiKeeper) reforca a cada boot.
+echo "[extra] Fixando ADB Wi-Fi na porta 5555 (persistente entre reboots)..."
+"${ADB_CMD[@]}" shell setprop persist.adb.tcp.port 5555 >/dev/null 2>&1 || true
+"${ADB_CMD[@]}" shell setprop service.adb.tcp.port 5555 >/dev/null 2>&1 || true
+PERSIST_ADB=$("${ADB_CMD[@]}" shell getprop persist.adb.tcp.port 2>/dev/null | tr -d '\r\n' || true)
+if [ "${PERSIST_ADB}" = "5555" ]; then
+  echo "  -> persist.adb.tcp.port=5555 gravado; reiniciando adbd para aplicar."
+  "${ADB_CMD[@]}" shell 'stop adbd; start adbd' >/dev/null 2>&1 || true
+else
+  echo "  -> [aviso] persist.adb.tcp.port nao gravou ('${PERSIST_ADB}');"
+  echo "     firmware pode exigir root. O launcher tenta via su a cada boot."
+fi
+
 echo "=================================================================="
 echo "  APM888 LAUNCHER v3 INSTALADA E BOX OTIMIZADA COM SUCESSO!"
 echo "  Dica: reinicie a box uma vez para o boot subir 100% limpo."

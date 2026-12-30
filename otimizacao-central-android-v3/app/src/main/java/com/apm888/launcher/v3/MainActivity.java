@@ -217,6 +217,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mCustomPkg = mPrefs.getString(KEY_CUSTOM_PKG, resolveRadarBotPackage());
         mCustomLabel = mPrefs.getString(KEY_CUSTOM_LABEL, "RadarBot");
 
+        AdbWifiKeeper.ensureAdbWifi(this);
         buildUi();
         applyTheme();
         loadInstalledAppsAsync();
