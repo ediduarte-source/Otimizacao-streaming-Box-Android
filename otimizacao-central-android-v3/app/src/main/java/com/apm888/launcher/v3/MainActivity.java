@@ -729,7 +729,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mNavInfoPrimary = new TextView(this);
         mNavInfoPrimary.setText("Nenhuma rota ativa");
         mNavInfoPrimary.setTextColor(Color.WHITE);
-        mNavInfoPrimary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        // v3.8.5: 30sp -> 23sp, proporcional ao card de radares (20sp) e a midia (21sp)
+        mNavInfoPrimary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         mNavInfoPrimary.setTypeface(Typeface.DEFAULT_BOLD);
         mNavInfoPrimary.setMaxLines(2);
         mNavInfoPrimary.setEllipsize(TextUtils.TruncateAt.END);
