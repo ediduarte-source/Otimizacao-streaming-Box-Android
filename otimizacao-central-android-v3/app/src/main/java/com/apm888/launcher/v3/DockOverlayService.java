@@ -1,16 +1,18 @@
 package com.apm888.launcher.v3;
 
-import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.os.Build;
@@ -28,6 +30,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -35,7 +38,6 @@ import android.widget.Toast;
 import java.lang.reflect.Method;
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -50,6 +52,14 @@ public class DockOverlayService extends Service {
     public static final String EXTRA_FORCE_HIDE = "force_hide";
 
     private static volatile boolean sInFullscreenMode = false;
+
+    // Geracao do lancamento freeform mais recente: invalida reaplicacoes de bounds
+    // agendadas quando o usuario clica em outro atalho, volta pra Home ou tela cheia.
+    private static volatile int sLaunchGeneration = 0;
+
+    private static void cancelPendingBoundsReapply() {
+        sLaunchGeneration++;
+    }
 
     public static final String EXTRA_ACTIVE_PKG = "active_pkg";
     public static final String EXTRA_CUSTOM_PKG = "custom_pkg";
@@ -79,19 +89,25 @@ public class DockOverlayService extends Service {
     private boolean mAttached = false;
     private boolean mFullscreenAttached = false;
 
-    private TextView mBtnHome;
-    private TextView mBtnWaze;
-    private TextView mBtnMusic;
-    private TextView mBtnYoutube;
+    // ---- Tokens da nova home (mesmos da MainActivity): 1 acento + cores semanticas ----
+    private static final int COLOR_ACCENT = 0xFF38BDF8;
+    private static final int COLOR_OK = 0xFF34D399;
+    private static final int COLOR_WARN = 0xFFFBBF24;
+    private static final int COLOR_TEXT = 0xFFE2E8F0;
+    private static final int COLOR_TEXT_DIM = 0xFF94A3B8;
+
+    private LinearLayout mBtnHome;
+    private LinearLayout mBtnWaze;
+    private LinearLayout mBtnMusic;
+    private LinearLayout mBtnYoutube;
     private LinearLayout mBtnCustomWrap;
     private TextView mBtnCustomLabel;
-    private TextView mBtnApps;
+    private LinearLayout mBtnApps;
 
     private TextView mClockText;
     private TextView mDateText;
     private TextView mNetBadge;
     private TextView mRadarBadge;
-    private TextView mRamBadge;
     private TextView mThemeBtn;
 
     private String mActivePkg = PKG_HOME;
@@ -158,6 +174,7 @@ public class DockOverlayService extends Service {
     public static void hide(Context ctx) {
         if (ctx == null) return;
         if (sInFullscreenMode) return;
+        cancelPendingBoundsReapply();
         Intent i = new Intent(ctx, DockOverlayService.class);
         i.setAction(ACTION_HIDE);
         try {
@@ -168,6 +185,7 @@ public class DockOverlayService extends Service {
 
     public static void forceHide(Context ctx) {
         if (ctx == null) return;
+        cancelPendingBoundsReapply();
         sInFullscreenMode = false;
         Intent i = new Intent(ctx, DockOverlayService.class);
         i.setAction(ACTION_HIDE);
@@ -208,6 +226,21 @@ public class DockOverlayService extends Service {
                                              String label, Rect bounds, int windowingMode,
                                              boolean showChrome, String customPkg,
                                              String customLabel, boolean nightMode) {
+        return launchAppWithMode(ctx, primaryPkg, fallbackPkg, label, bounds, windowingMode,
+                showChrome, customPkg, customLabel, nightMode, false);
+    }
+
+    private static boolean launchAppWithMode(final Context ctx, final String primaryPkg,
+                                             final String fallbackPkg, final String label,
+                                             final Rect bounds, final int windowingMode,
+                                             final boolean showChrome, final String customPkg,
+                                             final String customLabel, final boolean nightMode,
+                                             final boolean isBoundsReapply) {
+        if (!isBoundsReapply) {
+            // Novo clique do usuario: cancela reaplicacoes pendentes do clique anterior.
+            sLaunchGeneration++;
+        }
+        final int generation = sLaunchGeneration;
         String target = isInstalled(ctx, primaryPkg) ? primaryPkg
                 : (isInstalled(ctx, fallbackPkg) ? fallbackPkg : null);
         if (target == null) {
@@ -246,15 +279,50 @@ public class DockOverlayService extends Service {
                 bundle.putParcelable("android.activity.launchBounds", bounds);
             }
             ctx.startActivity(intent, bundle);
+            if (!isBoundsReapply && windowingMode == WINDOWING_MODE_FREEFORM) {
+                scheduleBoundsReapply(ctx, primaryPkg, fallbackPkg, label, bounds,
+                        customPkg, customLabel, nightMode, generation);
+            }
             return true;
         } catch (Throwable t) {
             try {
                 ctx.startActivity(intent);
+                if (!isBoundsReapply && windowingMode == WINDOWING_MODE_FREEFORM) {
+                    scheduleBoundsReapply(ctx, primaryPkg, fallbackPkg, label, bounds,
+                            customPkg, customLabel, nightMode, generation);
+                }
                 return true;
             } catch (Throwable t2) {
                 Toast.makeText(ctx, "Erro ao abrir " + label, Toast.LENGTH_SHORT).show();
                 return false;
             }
+        }
+    }
+
+    /**
+     * No Android 9, os launchBounds so sao aplicados na criacao da task: se o app ja
+     * estava rodando (ex.: Waze em tela cheia vindo do auto-start), o 1o clique na dock
+     * apenas traz a task existente pra frente mantendo os bounds antigos (x=0, atras da
+     * dock) e so o 2o clique redimensiona. Reaplicamos o mesmo lancamento apos a task
+     * assentar, automatizando esse 2o clique para o app ja nascer no retangulo certo.
+     */
+    private static void scheduleBoundsReapply(final Context ctx, final String primaryPkg,
+                                              final String fallbackPkg, final String label,
+                                              final Rect bounds, final String customPkg,
+                                              final String customLabel, final boolean nightMode,
+                                              final int generation) {
+        final Context appCtx = ctx.getApplicationContext();
+        Handler handler = new Handler(Looper.getMainLooper());
+        long[] delaysMs = {700L, 1800L};
+        for (final long delay : delaysMs) {
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (generation != sLaunchGeneration || sInFullscreenMode) return;
+                    launchAppWithMode(appCtx, primaryPkg, fallbackPkg, label, bounds,
+                            WINDOWING_MODE_FREEFORM, true, customPkg, customLabel, nightMode, true);
+                }
+            }, delay);
         }
     }
 
@@ -337,6 +405,39 @@ public class DockOverlayService extends Service {
         return gd;
     }
 
+    /** Fundo arredondado com ripple (mesmo da nova home): feedback imediato de toque. */
+    private Drawable touchBg(int color, int radiusDp, int strokeColor, int strokeDp) {
+        GradientDrawable content = roundedBg(color, radiusDp, strokeColor, strokeDp);
+        GradientDrawable mask = roundedBg(Color.WHITE, radiusDp, 0, 0);
+        return new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), content, mask);
+    }
+
+    private void makeTouchable(View v, String contentDescription) {
+        v.setClickable(true);
+        v.setFocusable(true);
+        v.setContentDescription(contentDescription);
+    }
+
+    /** Icone vetorial tingido (res/drawable/ic_*.xml), sem glifo/emoji. */
+    private ImageView makeIcon(int resId, int sizeDp, int tintColor) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(resId);
+        iv.setColorFilter(tintColor);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return iv;
+    }
+
+    /** Icone composto a esquerda de um TextView (pills), tingido na cor do texto. */
+    private void setPillIcon(TextView tv, int resId, int tintColor) {
+        Drawable d = getResources().getDrawable(resId).mutate();
+        d.setTint(tintColor);
+        int sz = dp(20);
+        d.setBounds(0, 0, sz, sz);
+        tv.setCompoundDrawables(d, null, null, null);
+        tv.setCompoundDrawablePadding(dp(6));
+    }
+
     private void attachOverlaysIfNeeded() {
         if (mAttached || mWindowManager == null) return;
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) return;
@@ -414,6 +515,7 @@ public class DockOverlayService extends Service {
         final String target = mActivePkg;
         if (target == null || target.isEmpty() || PKG_HOME.equals(target)) return;
 
+        cancelPendingBoundsReapply();
         sInFullscreenMode = true;
         detachOverlays();
         attachFullscreenPill();
@@ -440,7 +542,7 @@ public class DockOverlayService extends Service {
             }
         }, 280L);
 
-        Toast.makeText(this, "⛶ Tela cheia (toque em ⤡ para restaurar a dock)",
+        Toast.makeText(this, "Tela cheia (toque em ⤡ para restaurar a dock)",
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -561,27 +663,27 @@ public class DockOverlayService extends Service {
         mDockView.setGravity(Gravity.CENTER_HORIZONTAL);
         mDockView.setPadding(dp(6), dp(8), dp(6), dp(8));
 
-        mBtnHome = makeDockBtn("⌂", "Home", new View.OnClickListener() {
+        mBtnHome = makeDockBtn(R.drawable.ic_home, "Home", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openHome(false);
             }
         });
-        mBtnWaze = makeDockBtn("➤", "Waze", new View.OnClickListener() {
+        mBtnWaze = makeDockBtn(R.drawable.ic_navigation, "Waze", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchAppInFrame(DockOverlayService.this, PKG_WAZE, PKG_MAPS, "Waze",
                         mCustomPkg, mCustomLabel, mNightMode);
             }
         });
-        mBtnMusic = makeDockBtn("♫", "Music", new View.OnClickListener() {
+        mBtnMusic = makeDockBtn(R.drawable.ic_music, "Music", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchAppInFrame(DockOverlayService.this, PKG_APPLE_MUSIC, null, "Apple Music",
                         mCustomPkg, mCustomLabel, mNightMode);
             }
         });
-        mBtnYoutube = makeDockBtn("▶", "YT Prem", new View.OnClickListener() {
+        mBtnYoutube = makeDockBtn(R.drawable.ic_video, "YT Prem", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchAppInFrame(DockOverlayService.this, PKG_YOUTUBE, null, "YouTube",
@@ -597,17 +699,12 @@ public class DockOverlayService extends Service {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         customLp.setMargins(0, dp(3), 0, dp(3));
 
-        TextView star = new TextView(this);
-        star.setText("★");
-        star.setTextColor(0xCC38BDF8);
-        star.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-        star.setGravity(Gravity.CENTER);
-        mBtnCustomWrap.addView(star);
+        mBtnCustomWrap.addView(makeIcon(R.drawable.ic_star, 26, COLOR_ACCENT));
 
         mBtnCustomLabel = new TextView(this);
         mBtnCustomLabel.setText(mCustomLabel);
-        mBtnCustomLabel.setTextColor(0xDDE2E8F0);
-        mBtnCustomLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        mBtnCustomLabel.setTextColor(COLOR_TEXT);
+        mBtnCustomLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         mBtnCustomLabel.setTypeface(Typeface.DEFAULT_BOLD);
         mBtnCustomLabel.setSingleLine(true);
         mBtnCustomLabel.setEllipsize(TextUtils.TruncateAt.END);
@@ -628,13 +725,14 @@ public class DockOverlayService extends Service {
             public boolean onLongClick(View v) {
                 openHome(true);
                 Toast.makeText(DockOverlayService.this,
-                        "Toque em ★ em qualquer app para fixar na dock", Toast.LENGTH_SHORT).show();
+                        "Toque em Fixar em qualquer app para fixar na dock", Toast.LENGTH_SHORT).show();
                 return true;
             }
         });
+        makeTouchable(mBtnCustomWrap, "Atalho fixado: " + mCustomLabel);
         mDockView.addView(mBtnCustomWrap, customLp);
 
-        mBtnApps = makeDockBtn("⊞", "Apps", new View.OnClickListener() {
+        mBtnApps = makeDockBtn(R.drawable.ic_apps, "Apps", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openHome(true);
@@ -642,14 +740,23 @@ public class DockOverlayService extends Service {
         });
     }
 
-    private TextView makeDockBtn(String icon, String label, View.OnClickListener listener) {
-        TextView btn = new TextView(this);
-        btn.setText(icon + "\n" + label);
+    private LinearLayout makeDockBtn(int iconRes, String label, View.OnClickListener listener) {
+        LinearLayout btn = new LinearLayout(this);
+        btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        btn.setTypeface(Typeface.DEFAULT_BOLD);
-        btn.setLineSpacing(dp(2), 1f);
+        ImageView icon = makeIcon(iconRes, 28, COLOR_TEXT);
+        btn.addView(icon);
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(COLOR_TEXT);
+        tv.setPadding(0, dp(3), 0, 0);
+        btn.addView(tv);
+        btn.setTag(new View[]{icon, tv});
         btn.setOnClickListener(listener);
+        makeTouchable(btn, label);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         lp.setMargins(0, dp(3), 0, dp(3));
@@ -658,26 +765,30 @@ public class DockOverlayService extends Service {
     }
 
     private void buildTopBarView() {
+        // Mesmo visual da topbar enxuta da nova home (sem medidor de RAM: ele vive
+        // no painel Apps). Full e tema, que so existem aqui, ganham o visual novo.
         mTopBarView = new LinearLayout(this);
         mTopBarView.setOrientation(LinearLayout.HORIZONTAL);
         mTopBarView.setGravity(Gravity.CENTER_VERTICAL);
-        mTopBarView.setPadding(dp(12), dp(8), dp(12), dp(4));
+        mTopBarView.setPadding(dp(14), dp(4), dp(14), dp(4));
 
         mClockText = new TextView(this);
         mClockText.setText("00:00");
         mClockText.setTextColor(Color.WHITE);
-        mClockText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        mClockText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         mClockText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         mTopBarView.addView(mClockText);
 
         mDateText = new TextView(this);
-        mDateText.setTextColor(0xFF94A3B8);
-        mDateText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        mDateText.setPadding(dp(8), 0, dp(6), 0);
+        mDateText.setTextColor(COLOR_TEXT_DIM);
+        mDateText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        mDateText.setPadding(dp(10), 0, dp(10), 0);
         mTopBarView.addView(mDateText);
 
         // Botao Tela Cheia logo apos a data (livre da barra de status e facil de alcancar!)
-        TextView fullScreenBtn = makePill("⛶ Full", 0x440284C7, 0xFFBAE6FD);
+        TextView fullScreenBtn = makePill("Full", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(fullScreenBtn, R.drawable.ic_fullscreen, COLOR_TEXT);
+        makeTouchable(fullScreenBtn, "Tela cheia");
         fullScreenBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -686,10 +797,13 @@ public class DockOverlayService extends Service {
         });
         mTopBarView.addView(fullScreenBtn);
 
-        mNetBadge = makePill("📶 4G Claro", 0x3310B981, 0xFF6EE7B7);
+        mNetBadge = makePill("4G Claro", 0x2234D399, COLOR_OK);
+        setPillIcon(mNetBadge, R.drawable.ic_signal, COLOR_OK);
         mTopBarView.addView(mNetBadge);
 
-        mRadarBadge = makePill("🚨 RadarBot", 0x33EF4444, 0xFFFCA5A5);
+        mRadarBadge = makePill("RadarBot", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_TEXT_DIM);
+        makeTouchable(mRadarBadge, "Abrir RadarBot");
         mRadarBadge.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -704,16 +818,9 @@ public class DockOverlayService extends Service {
         View spacer = new View(this);
         mTopBarView.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        mRamBadge = makePill("⚡ RAM", 0x33A855F7, 0xFFD8B4FE);
-        mRamBadge.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runQuickRamClean();
-            }
-        });
-        mTopBarView.addView(mRamBadge);
-
-        mThemeBtn = makePill("🌙 Noite", 0x26FFFFFF, 0xFFFFFFFF);
+        mThemeBtn = makePill("Noite", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(mThemeBtn, R.drawable.ic_moon, COLOR_TEXT);
+        makeTouchable(mThemeBtn, "Alternar tema dia e noite");
         mThemeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -730,10 +837,12 @@ public class DockOverlayService extends Service {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(textColor);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(dp(8), dp(4), dp(8), dp(4));
-        tv.setBackground(roundedBg(bgColor, 16, textColor & 0x55FFFFFF, 1));
+        tv.setGravity(Gravity.CENTER);
+        tv.setMinHeight(dp(40));
+        tv.setPadding(dp(14), dp(6), dp(14), dp(6));
+        tv.setBackground(touchBg(bgColor, 16, textColor & 0x55FFFFFF, 1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(3), 0, dp(3), 0);
@@ -745,28 +854,35 @@ public class DockOverlayService extends Service {
         if (!mAttached) return;
         mDockView.setBackgroundColor(mNightMode ? 0xFF0B1120 : 0xFF0F1D30);
         mTopBarView.setBackgroundColor(mNightMode ? 0xFF0D1526 : 0xFF172A45);
-        mDateText.setTextColor(mNightMode ? 0xFF94A3B8 : 0xFFE2E8F0);
+        mDateText.setTextColor(mNightMode ? COLOR_TEXT_DIM : COLOR_TEXT);
         mThemeBtn.setText(mNightMode ? "Noite" : "Dia");
+        setPillIcon(mThemeBtn, mNightMode ? R.drawable.ic_moon : R.drawable.ic_sun,
+                mNightMode ? COLOR_TEXT : COLOR_WARN);
         mBtnCustomLabel.setText(mCustomLabel);
 
-        styleBtn(mBtnHome, false, 0xFF38BDF8);
-        styleBtn(mBtnWaze, PKG_WAZE.equals(mActivePkg) || PKG_MAPS.equals(mActivePkg), 0xFF38BDF8);
-        styleBtn(mBtnMusic, PKG_APPLE_MUSIC.equals(mActivePkg), 0xFF38BDF8);
-        styleBtn(mBtnYoutube, PKG_YOUTUBE.equals(mActivePkg), 0xFF38BDF8);
-        styleBtn(mBtnApps, false, 0xFF38BDF8);
+        styleBtn(mBtnHome, false);
+        styleBtn(mBtnWaze, PKG_WAZE.equals(mActivePkg) || PKG_MAPS.equals(mActivePkg));
+        styleBtn(mBtnMusic, PKG_APPLE_MUSIC.equals(mActivePkg));
+        styleBtn(mBtnYoutube, PKG_YOUTUBE.equals(mActivePkg));
+        styleBtn(mBtnApps, false);
 
         boolean customActive = mCustomPkg.equals(mActivePkg);
         mBtnCustomWrap.setBackground(customActive
-                ? roundedBg(0x3338BDF8, 14, 0x8838BDF8, 1)
-                : roundedBg(0x14FFFFFF, 14, 0x3338BDF8, 1));
+                ? touchBg(0x3338BDF8, 14, 0x8838BDF8, 1)
+                : touchBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
+        mBtnCustomLabel.setTextColor(customActive ? COLOR_ACCENT : COLOR_TEXT);
     }
 
-    private void styleBtn(TextView btn, boolean active, int accent) {
+    private void styleBtn(LinearLayout btn, boolean active) {
         if (btn == null) return;
-        btn.setTextColor(active ? accent : 0xFFE2E8F0);
         btn.setBackground(active
-                ? roundedBg(0x3338BDF8, 14, accent, 1)
-                : roundedBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
+                ? touchBg(0x3338BDF8, 14, 0x8838BDF8, 1)
+                : touchBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
+        View[] parts = (View[]) btn.getTag();
+        if (parts != null) {
+            ((ImageView) parts[0]).setColorFilter(active ? COLOR_ACCENT : COLOR_TEXT);
+            ((TextView) parts[1]).setTextColor(active ? COLOR_ACCENT : COLOR_TEXT);
+        }
     }
 
     private void updateTopBarInfo() {
@@ -775,17 +891,17 @@ public class DockOverlayService extends Service {
         mClockText.setText(mTimeFmt.format(now));
         mDateText.setText(mDateFmt.format(now).toUpperCase(Locale.ROOT));
 
-        String netLabel = "📵 Offline";
-        int netBg = 0x33F59E0B;
-        int netFg = 0xFFFDE68A;
+        String netLabel = "Offline";
+        int netBg = 0x22FBBF24;
+        int netFg = COLOR_WARN;
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkInfo ni = cm != null ? cm.getActiveNetworkInfo() : null;
             if (ni != null && ni.isConnected()) {
                 if (ni.getType() == ConnectivityManager.TYPE_WIFI) {
-                    netLabel = "📶 Wi-Fi";
-                    netBg = 0x3338BDF8;
-                    netFg = 0xFF7DD3FC;
+                    netLabel = "Wi-Fi";
+                    netBg = 0x2238BDF8;
+                    netFg = COLOR_ACCENT;
                 } else {
                     String carrier = "4G";
                     TelephonyManager tm = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
@@ -793,61 +909,21 @@ public class DockOverlayService extends Service {
                             && tm.getNetworkOperatorName().trim().length() > 0) {
                         carrier = tm.getNetworkOperatorName().trim();
                     }
-                    netLabel = "📶 " + carrier + " 4G";
-                    netBg = 0x3310B981;
-                    netFg = 0xFF6EE7B7;
+                    netLabel = carrier + " 4G";
+                    netBg = 0x2234D399;
+                    netFg = COLOR_OK;
                 }
             }
         } catch (Throwable ignored) {
         }
         mNetBadge.setText(netLabel);
         mNetBadge.setTextColor(netFg);
-        mNetBadge.setBackground(roundedBg(netBg, 16, netFg & 0x55FFFFFF, 1));
-
-        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-        if (am != null) {
-            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
-            am.getMemoryInfo(mi);
-            long avail = mi.availMem / (1024L * 1024L);
-            mRamBadge.setText("⚡ " + avail + " MB");
-        }
-    }
-
-    private void runQuickRamClean() {
-        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-        if (am == null) return;
-        ActivityManager.MemoryInfo before = new ActivityManager.MemoryInfo();
-        am.getMemoryInfo(before);
-        long bMb = before.availMem / (1024L * 1024L);
-        List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
-        if (procs != null) {
-            for (ActivityManager.RunningAppProcessInfo p : procs) {
-                if (p.pkgList == null) continue;
-                for (String pkg : p.pkgList) {
-                    if (pkg == null || pkg.equals(PKG_HOME) || pkg.equals(mActivePkg)
-                            || pkg.equals(PKG_WAZE) || pkg.equals(PKG_RADAR_FREE) || pkg.equals(PKG_RADAR_PRO)
-                            || pkg.equals(PKG_APPLE_MUSIC) || pkg.equals(PKG_AMAZON_MUSIC)
-                            || pkg.equals(PKG_YOUTUBE) || pkg.equals(PKG_ZLINK)
-                            || pkg.startsWith("com.applepie.") || pkg.startsWith("com.tinker.")
-                            || pkg.startsWith("com.android.systemui") || pkg.startsWith("com.google.android.gms")) {
-                        continue;
-                    }
-                    try {
-                        am.killBackgroundProcesses(pkg);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-        }
-        updateTopBarInfo();
-        ActivityManager.MemoryInfo after = new ActivityManager.MemoryInfo();
-        am.getMemoryInfo(after);
-        long aMb = after.availMem / (1024L * 1024L);
-        Toast.makeText(this, "⚡ Turbo RAM: " + aMb + " MB livres (+" + Math.max(0, aMb - bMb) + " MB)",
-                Toast.LENGTH_SHORT).show();
+        mNetBadge.setBackground(touchBg(netBg, 16, netFg & 0x55FFFFFF, 1));
+        setPillIcon(mNetBadge, R.drawable.ic_signal, netFg);
     }
 
     private void openHome(boolean openApps) {
+        cancelPendingBoundsReapply();
         detachOverlays();
         Intent i = new Intent(this, MainActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
