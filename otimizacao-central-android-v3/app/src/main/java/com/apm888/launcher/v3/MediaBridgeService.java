@@ -16,6 +16,7 @@ import android.graphics.drawable.Icon;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
@@ -38,6 +39,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Ponte leve em tempo real para:
@@ -133,13 +136,50 @@ public class MediaBridgeService extends NotificationListenerService {
         public final boolean alertActive;
         public final String title;
         public final String detail;
+        /** Limite de velocidade do radar em km/h, extraido do texto do alerta; 0 = nao informado. */
+        public final int speedLimitKmh;
 
         public RadarSnapshot(boolean serviceRunning, boolean alertActive, String title, String detail) {
             this.serviceRunning = serviceRunning;
             this.alertActive = alertActive;
-            this.title = title;
-            this.detail = detail;
+            this.title = cleanRadarBrand(title);
+            this.detail = cleanRadarBrand(detail);
+            this.speedLimitKmh = alertActive ? parseSpeedLimitKmh(this.title + " " + this.detail) : 0;
         }
+    }
+
+    /** O card fala do radar, nao da marca: remove "RadarBot" dos textos exibidos. */
+    static String cleanRadarBrand(String text) {
+        if (text == null) return "";
+        String t = text.trim();
+        if (t.equalsIgnoreCase("RadarBot") || t.equalsIgnoreCase("RadarBot ativo")
+                || t.equalsIgnoreCase("RadarBot em espera")) {
+            return "Monitorando radares";
+        }
+        return t.replaceAll("(?i)radarbot\\s*[•·\\-:]\\s*", "")
+                .replaceAll("(?i)\\s*[•·\\-:]\\s*radarbot", "")
+                .trim();
+    }
+
+    private static final Pattern SPEED_LIMIT_PATTERN =
+            Pattern.compile("(?i)(?:limite(?:\\s+de\\s+velocidade)?\\s*(?:de|:)?\\s*)?(\\d{2,3})\\s*km/h");
+
+    /**
+     * Extrai o limite do radar do texto do alerta (notificacao/overlay), ex.:
+     * "Radar fixo 60 km/h a 300 m", "Limite de 80 km/h". So aceita limites
+     * plausiveis de via (20-120, multiplos de 10); sem numero no texto, 0.
+     */
+    static int parseSpeedLimitKmh(String text) {
+        if (text == null) return 0;
+        Matcher m = SPEED_LIMIT_PATTERN.matcher(text);
+        while (m.find()) {
+            try {
+                int v = Integer.parseInt(m.group(1));
+                if (v >= 20 && v <= 120 && v % 10 == 0) return v;
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0;
     }
 
     public interface Listener {
@@ -167,6 +207,22 @@ public class MediaBridgeService extends NotificationListenerService {
     private static final long EXTERNAL_RADAR_IDLE_TTL_MS = 10L * 60L * 1000L;
 
     private final Map<String, Bitmap> mNotifArtworkCache = new HashMap<>();
+
+    // ---- Arbitragem de audio: so UM app tocando por vez ----
+    // Callbacks em TODAS as sessoes (nao so na ativa) para detectar a transicao
+    // para PLAYING de outro pacote e pausar as demais via TransportControls.
+    private final Map<MediaSession.Token, MediaController.Callback> mSessionCallbacks = new HashMap<>();
+    private final Map<String, Boolean> mWasPlayingByPkg = new HashMap<>();
+    private final Map<String, Long> mLastPauseSentMs = new HashMap<>();
+    private boolean mArbitrating = false;
+
+    // ---- Smart Resume: single-flight + cooldown (um play por retomada) ----
+    private static volatile long sResumeStartedMs = 0L;
+    private static volatile String sResumePkg = null;
+    private static volatile long sLastPlayCommandMs = 0L;
+    private static volatile int sResumeGeneration = 0;
+    private static final long RESUME_COOLDOWN_MS = 10000L;
+    private static final long PLAY_COMMAND_MIN_GAP_MS = 2500L;
     private MediaSessionManager mSessionManager;
     private MediaController mActiveController;
 
@@ -270,8 +326,8 @@ public class MediaBridgeService extends NotificationListenerService {
         return new RadarSnapshot(
                 false,
                 false,
-                "RadarBot em espera",
-                "Toque para abrir alertas ao vivo"
+                "Sem alerta no momento",
+                "Toque para abrir alertas de radar"
         );
     }
 
@@ -337,7 +393,7 @@ public class MediaBridgeService extends NotificationListenerService {
         RadarSnapshot snap = new RadarSnapshot(
                 serviceRunning,
                 alertActive,
-                firstNonEmpty(title, alertActive ? "ALERTA DE RADAR" : "RadarBot ativo"),
+                firstNonEmpty(title, alertActive ? "ALERTA DE RADAR" : "Monitorando radares"),
                 firstNonEmpty(detail, alertActive ? "Reduza a velocidade" : "Monitorando radares")
         );
         sExternalRadar = snap;
@@ -424,13 +480,16 @@ public class MediaBridgeService extends NotificationListenerService {
                                 meta.getString(MediaMetadata.METADATA_KEY_TITLE)
                         ).isEmpty();
 
-                svc.mActiveController.getTransportControls().play();
-
-                // Se a sessao estiver vazia (stub apos reinicio, comum no Amazon Music/Apple Music)
-                // ou se nao entrar em STATE_PLAYING em 1.1s, dispara a retomada completa do app!
+                // Sessao vazia (stub apos reinicio, comum no Amazon/Apple Music):
+                // NAO manda play aqui E na retomada (comandos duplicados faziam o
+                // Apple Music pular faixas). Um unico caminho: a retomada.
                 if (emptyStubSession) {
                     resumeLastMediaApp(ctx, ctrlPkg);
-                } else {
+                    return;
+                }
+                if (!markPlayCommandSent()) return;
+                svc.mActiveController.getTransportControls().play();
+                {
                     MAIN.postDelayed(new Runnable() {
                         @Override
                         public void run() {
@@ -438,7 +497,7 @@ public class MediaBridgeService extends NotificationListenerService {
                                 resumeLastMediaApp(ctx, ctrlPkg);
                             }
                         }
-                    }, 1100L);
+                    }, 1800L);
                 }
                 return;
             } catch (Throwable ignored) {
@@ -491,31 +550,70 @@ public class MediaBridgeService extends NotificationListenerService {
      * 2) Se o player ainda estiver frio apos reinicio da box, inicializa brevemente sem tela cheia,
      *    dispara Play e traz a Home de volta para frente automaticamente!
      */
+    /** Registra um comando de play; false se outro saiu ha menos que o gap minimo. */
+    private static synchronized boolean markPlayCommandSent() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - sLastPlayCommandMs < PLAY_COMMAND_MIN_GAP_MS) return false;
+        sLastPlayCommandMs = now;
+        return true;
+    }
+
+    private static boolean isPackagePlaying(String pkg) {
+        MediaBridgeService svc = sInstance;
+        if (svc == null || pkg == null) return false;
+        try {
+            if (svc.mSessionManager != null) {
+                ComponentName cn = new ComponentName(svc, MediaBridgeService.class);
+                List<MediaController> all = svc.mSessionManager.getActiveSessions(cn);
+                if (all != null) {
+                    for (MediaController c : all) {
+                        if (pkg.equals(c.getPackageName())) {
+                            PlaybackState ps = c.getPlaybackState();
+                            return ps != null && ps.getState() == PlaybackState.STATE_PLAYING;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     public static void resumeLastMediaApp(final Context ctx, String preferredPkg) {
         if (ctx == null) return;
         allowAutoReturnHome();
         final Context appCtx = ctx.getApplicationContext();
         final String targetPkg = resolveResumePackage(appCtx, preferredPkg);
-        if (targetPkg == null) {
-            sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
-            return;
+        if (targetPkg == null) return;
+        if (isPackagePlaying(targetPkg)) return;
+
+        // Single-flight + cooldown: retomadas repetidas para o mesmo app dentro
+        // da janela sao ignoradas (era a fonte dos comandos de play em rajada).
+        long now = SystemClock.elapsedRealtime();
+        synchronized (MediaBridgeService.class) {
+            if (targetPkg.equals(sResumePkg) && now - sResumeStartedMs < RESUME_COOLDOWN_MS) {
+                return;
+            }
+            sResumePkg = targetPkg;
+            sResumeStartedMs = now;
         }
+        final int generation = ++sResumeGeneration;
         final String friendly = resolveFriendlyAppNameStatic(targetPkg);
         Toast.makeText(appCtx, "▶ Retomando " + friendly + " em 2º plano...", Toast.LENGTH_SHORT).show();
 
-        // Passo 1: Acorda o MediaButtonReceiver do app diretamente em 2o plano (nao sai da Home!)
-        sendDirectedMediaPlay(appCtx, targetPkg);
-        sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY);
+        // Passo 1: UM unico comando de play (controller OU broadcast dirigido,
+        // nunca os dois e nunca a tecla global, que acerta o app errado).
+        triggerPlayForPackage(appCtx, targetPkg);
 
         // Passo 2: Se nao estiver tocando apos 1.4s (ex: cold boot), inicializa o player brevemente,
         // dispara Play e devolve imediatamente o foco para a Pagina Inicial (Home)!
         MAIN.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (sAutoReturnCancelled) return;
+                if (sAutoReturnCancelled || generation != sResumeGeneration) return;
                 MediaBridgeService svc = sInstance;
                 if (svc != null) svc.refreshSessions();
-                if (isCurrentlyPlaying()) return;
+                if (isPackagePlaying(targetPkg)) return;
 
                 try {
                     Intent launch = appCtx.getPackageManager().getLaunchIntentForPackage(targetPkg);
@@ -527,82 +625,54 @@ public class MediaBridgeService extends NotificationListenerService {
                 }
 
                 // Tenta Play assim que o player inicializar e retorna para a Home automaticamente!
-                pollPlayAndReturnHome(appCtx, targetPkg, 0);
+                pollPlayAndReturnHome(appCtx, targetPkg, 0, generation);
             }
         }, 1400L);
     }
 
-    private static void pollPlayAndReturnHome(final Context appCtx, final String targetPkg, final int attempt) {
-        final long delayMs = (attempt == 0) ? 1400L : 700L;
+    private static void pollPlayAndReturnHome(final Context appCtx, final String targetPkg,
+                                              final int attempt, final int generation) {
+        final long delayMs = (attempt == 0) ? 1600L : 2200L;
         MAIN.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (sAutoReturnCancelled) return;
-                triggerPlayForPackage(appCtx, targetPkg, attempt >= 1);
-                boolean playing = isCurrentlyPlaying();
-                if (playing || attempt >= 4) {
-                    // Volta para a Pagina Inicial mantendo a midia tocando em 2o plano!
+                if (sAutoReturnCancelled || generation != sResumeGeneration) return;
+                if (isPackagePlaying(targetPkg)) {
                     bringHomeToFrontIfAllowed(appCtx);
-                    // Checagem de seguranca: garante que a midia nao pausou ao ir para 2o plano
-                    MAIN.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (sAutoReturnCancelled) return;
-                            if (!isCurrentlyPlaying()) {
-                                triggerPlayForPackage(appCtx, targetPkg, true);
-                            }
-                            bringHomeToFrontIfAllowed(appCtx);
-                        }
-                    }, 900L);
-                    MAIN.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            bringHomeToFrontIfAllowed(appCtx);
-                        }
-                    }, 1800L);
-                } else {
-                    pollPlayAndReturnHome(appCtx, targetPkg, attempt + 1);
+                    return;
                 }
+                if (attempt >= 2) {
+                    // Desiste sem rajada: no maximo 3 comandos espacados por retomada.
+                    bringHomeToFrontIfAllowed(appCtx);
+                    return;
+                }
+                triggerPlayForPackage(appCtx, targetPkg);
+                pollPlayAndReturnHome(appCtx, targetPkg, attempt + 1, generation);
             }
         }, delayMs);
     }
 
-    private static void triggerPlayForPackage(Context ctx, String targetPkg, boolean forceBroadcast) {
+    private static void triggerPlayForPackage(Context ctx, String targetPkg) {
+        if (targetPkg == null || isPackagePlaying(targetPkg)) return;
+        if (!markPlayCommandSent()) return;
         MediaBridgeService svc = sInstance;
-        boolean invokedTargetController = false;
-        if (svc != null) {
-            svc.refreshSessions();
-            MediaController targetCtrl = svc.mActiveController;
-            if (svc.mSessionManager != null && targetPkg != null) {
-                try {
-                    ComponentName cn = new ComponentName(svc, MediaBridgeService.class);
-                    List<MediaController> all = svc.mSessionManager.getActiveSessions(cn);
-                    if (all != null) {
-                        for (MediaController c : all) {
-                            if (targetPkg.equals(c.getPackageName())) {
-                                targetCtrl = c;
-                                break;
-                            }
+        if (svc != null && svc.mSessionManager != null) {
+            try {
+                ComponentName cn = new ComponentName(svc, MediaBridgeService.class);
+                List<MediaController> all = svc.mSessionManager.getActiveSessions(cn);
+                if (all != null) {
+                    for (MediaController c : all) {
+                        if (targetPkg.equals(c.getPackageName())) {
+                            c.getTransportControls().play();
+                            return; // um comando so: nada de broadcast junto
                         }
                     }
-                } catch (Throwable ignored) {
                 }
-            }
-            if (targetCtrl != null) {
-                try {
-                    PlaybackState ps = targetCtrl.getPlaybackState();
-                    if (ps == null || ps.getState() != PlaybackState.STATE_PLAYING) {
-                        targetCtrl.getTransportControls().play();
-                    }
-                    invokedTargetController = (targetPkg == null || targetPkg.equals(targetCtrl.getPackageName()));
-                } catch (Throwable ignored) {
-                }
+            } catch (Throwable ignored) {
             }
         }
-        if (!invokedTargetController || forceBroadcast) {
-            sendDirectedMediaPlay(ctx, targetPkg);
-            sendMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY);
-        }
+        // Sem sessao viva: acorda o receiver do app (dirigido, um receptor so).
+        sendDirectedMediaPlay(ctx, targetPkg);
     }
 
     private static void sendDirectedMediaPlay(Context ctx, String pkg) {
@@ -615,6 +685,7 @@ public class MediaBridgeService extends NotificationListenerService {
                 long now = SystemClock.uptimeMillis();
                 for (ResolveInfo ri : receivers) {
                     if (ri.activityInfo == null) continue;
+                    // Um receptor so: mandar para todos duplicava o comando.
                     ComponentName cn = new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name);
                     Intent down = new Intent(Intent.ACTION_MEDIA_BUTTON);
                     down.setComponent(cn);
@@ -627,6 +698,7 @@ public class MediaBridgeService extends NotificationListenerService {
                     up.putExtra(Intent.EXTRA_KEY_EVENT,
                             new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY, 0));
                     ctx.sendBroadcast(up);
+                    break;
                 }
             }
         } catch (Throwable ignored) {
@@ -721,8 +793,10 @@ public class MediaBridgeService extends NotificationListenerService {
         if (PKG_WAZE.equals(pkg) || PKG_MAPS.equals(pkg)
                 || PKG_RADAR_FREE.equals(pkg) || PKG_RADAR_PRO.equals(pkg)) {
             scanActiveNotifications();
-        } else if (mActiveController != null && pkg.equals(mActiveController.getPackageName())) {
-            publishCurrentMedia();
+        } else {
+            // Notificacao de app de midia pode ser uma nova sessao tocando:
+            // reavalia sessoes p/ arbitragem (pausar quem estava tocando).
+            refreshSessions();
         }
     }
 
@@ -1009,7 +1083,7 @@ public class MediaBridgeService extends NotificationListenerService {
                 }
             } else if (PKG_RADAR_FREE.equals(pkg) || PKG_RADAR_PRO.equals(pkg)) {
                 String allCombined = joinNonEmpty(" ",
-                        title, titleBig, text, bigText, subText, infoText, extraLines, rvPrimary, rvSecondary);
+                        title, titleBig, text, bigText, subText, infoText, extraLines, rvPrimary, rvSecondary, ticker);
                 String combinedLower = allCombined.toLowerCase(Locale.ROOT);
 
                 boolean isAlert = combinedLower.contains("km/h")
@@ -1040,7 +1114,7 @@ public class MediaBridgeService extends NotificationListenerService {
                 boolean alertNow = isAlert && !isIdleService;
                 String rTitle = firstNonEmpty(
                         rvPrimary, titleBig, title,
-                        alertNow ? "ALERTA DE RADAR" : "RadarBot ativo");
+                        alertNow ? "ALERTA DE RADAR" : "Monitorando radares");
                 String rDetail = firstNonEmpty(
                         rvSecondary, bigText, text, subText, extraLines,
                         alertNow ? "Reduza a velocidade" : "Monitorando radares em 2º plano");
@@ -1081,7 +1155,7 @@ public class MediaBridgeService extends NotificationListenerService {
 
         // Fallback leve: detecta se RadarBot ainda esta em execucao no processo mesmo sem notificacao visivel
         if (radarFound == null && isAnyProcessRunning(PKG_RADAR_FREE, PKG_RADAR_PRO)) {
-            radarFound = new RadarSnapshot(true, false, "RadarBot ativo", "Monitorando radares em 2º plano");
+            radarFound = new RadarSnapshot(true, false, "Monitorando radares", "Alertas de radar em 2º plano");
         }
 
         final NavSnapshot finalNav = navFound != null ? navFound : emptyNav();
@@ -1130,9 +1204,111 @@ public class MediaBridgeService extends NotificationListenerService {
         }
     }
 
+    /**
+     * Arbitragem de audio: so um app tocando por vez. Quando uma sessao entra
+     * em PLAYING (transicao detectada), pausa todas as outras que estejam
+     * tocando. Se duas ja estiverem tocando sem transicao nova (ex.: servico
+     * reiniciou), mantem a ativa atual (ou a primeira) e pausa o resto.
+     * Retorna o pacote vencedor, ou null se ninguem estiver tocando.
+     */
+    private String arbitrateSinglePlaying(List<MediaController> controllers) {
+        if (controllers == null || controllers.isEmpty() || mArbitrating) return null;
+        List<MediaController> playing = new java.util.ArrayList<>();
+        String newlyPlayingPkg = null;
+        for (MediaController c : controllers) {
+            String pkg = c.getPackageName();
+            PlaybackState ps = c.getPlaybackState();
+            boolean isPlaying = ps != null && ps.getState() == PlaybackState.STATE_PLAYING;
+            Boolean was = mWasPlayingByPkg.get(pkg);
+            if (isPlaying && (was == null || !was)) newlyPlayingPkg = pkg;
+            mWasPlayingByPkg.put(pkg, isPlaying);
+            if (isPlaying) playing.add(c);
+        }
+        if (playing.isEmpty()) return null;
+        MediaController winner = null;
+        if (newlyPlayingPkg != null) {
+            for (MediaController c : playing) {
+                if (newlyPlayingPkg.equals(c.getPackageName())) { winner = c; break; }
+            }
+        }
+        if (winner == null && mActiveController != null) {
+            for (MediaController c : playing) {
+                if (c.getPackageName() != null
+                        && c.getPackageName().equals(mActiveController.getPackageName())) {
+                    winner = c; break;
+                }
+            }
+        }
+        if (winner == null) winner = playing.get(0);
+        if (playing.size() > 1) {
+            mArbitrating = true;
+            try {
+                long now = SystemClock.elapsedRealtime();
+                for (MediaController c : playing) {
+                    if (c == winner) continue;
+                    String pkg = c.getPackageName();
+                    Long last = mLastPauseSentMs.get(pkg);
+                    if (last != null && now - last < 2000L) continue;
+                    mLastPauseSentMs.put(pkg, now);
+                    try {
+                        c.getTransportControls().pause();
+                        android.util.Log.i("MediaBridge", "Arbitragem: pausando " + pkg
+                                + " (novo tocando: " + winner.getPackageName() + ")");
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } finally {
+                mArbitrating = false;
+            }
+        }
+        return winner.getPackageName();
+    }
+
+    /** Callbacks em todas as sessoes vivas p/ detectar transicao p/ PLAYING. */
+    private void syncSessionCallbacks(List<MediaController> controllers) {
+        java.util.Set<MediaSession.Token> alive = new java.util.HashSet<>();
+        if (controllers != null) {
+            for (final MediaController c : controllers) {
+                try {
+                    MediaSession.Token token = c.getSessionToken();
+                    if (token == null) continue;
+                    alive.add(token);
+                    if (!mSessionCallbacks.containsKey(token)) {
+                        MediaController.Callback cb = new MediaController.Callback() {
+                            @Override
+                            public void onPlaybackStateChanged(PlaybackState state) {
+                                refreshSessions();
+                            }
+                            @Override
+                            public void onSessionDestroyed() {
+                                refreshSessions();
+                            }
+                        };
+                        c.registerCallback(cb, MAIN);
+                        mSessionCallbacks.put(token, cb);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        java.util.Iterator<Map.Entry<MediaSession.Token, MediaController.Callback>> it =
+                mSessionCallbacks.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<MediaSession.Token, MediaController.Callback> e = it.next();
+            if (!alive.contains(e.getKey())) it.remove();
+        }
+    }
+
     private void bindBestController(List<MediaController> controllers) {
+        syncSessionCallbacks(controllers);
+        String winnerPkg = arbitrateSinglePlaying(controllers);
         MediaController best = null;
-        if (controllers != null && !controllers.isEmpty()) {
+        if (winnerPkg != null && controllers != null) {
+            for (MediaController c : controllers) {
+                if (winnerPkg.equals(c.getPackageName())) { best = c; break; }
+            }
+        }
+        if (best == null && controllers != null && !controllers.isEmpty()) {
             for (MediaController c : controllers) {
                 PlaybackState ps = c.getPlaybackState();
                 if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) {

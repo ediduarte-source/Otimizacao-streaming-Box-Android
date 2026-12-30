@@ -14,6 +14,8 @@ import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -50,11 +52,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * APM888 Launcher v3.1 — Ultra-Leve (< 45 MB PSS), 100% Nativa para Tela 7" (1024x600 / Android 9).
- * Novidades v3.1:
- *  - Layout limpo no cockpit: somente o botao principal "Iniciar Viagem (Waze + RadarBot)"
- *  - Cards ao vivo de Trajeto (Waze / Google Maps) e Alertas de Radares (RadarBot) na tela inicial
- *  - Progresso da musica em tempo real (interpolado a cada 1s) + tempo mm:ss + barra estilizada
+ * APM888 Launcher v3.8 — Ultra-Leve, 100% Nativa para Tela 7" (1024x600 / Android 9).
+ * Nova home (design aprovado em prototipo):
+ *  - Um unico acento (azul) + cores semanticas so para estado (verde ok, ambar atencao,
+ *    vermelho apenas radar/alerta); icones vetoriais no lugar de glifos/emoji
+ *  - Tipografia maior para leitura ao volante e alvos de toque >= 48dp com ripple
+ *  - Topbar enxuta (hora, data, rede, tema); medidor/Turbo RAM movido para o painel Apps
+ *  - Alerta de radar dominante: card cresce, distancia gigante, midia compacta sem
+ *    esconder a letra sincronizada (letra sempre visivel, decisao do usuario)
  */
 public class MainActivity extends Activity implements MediaBridgeService.Listener, LocationListener {
 
@@ -74,6 +79,15 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private static final String PKG_AMAZON_MUSIC = "com.amazon.mp3";
     private static final String PKG_YOUTUBE = "com.google.android.youtube";
     private static final String PKG_ZLINK = "com.zjinnova.zlink";
+
+    // ---- Tokens da nova home: 1 acento + cores semanticas de estado ----
+    private static final int COLOR_ACCENT = 0xFF38BDF8;       // azul: acento unico
+    private static final int COLOR_ACCENT_DARK = 0xFF0284C7;  // azul profundo (play, ativo)
+    private static final int COLOR_OK = 0xFF34D399;           // verde: estado ok
+    private static final int COLOR_WARN = 0xFFFBBF24;         // ambar: atencao
+    private static final int COLOR_ALERT = 0xFFEF4444;        // vermelho: SO radar/alerta
+    private static final int COLOR_TEXT = 0xFFE2E8F0;
+    private static final int COLOR_TEXT_DIM = 0xFF94A3B8;
 
     // Garante que o aquecimento em 2o plano (Waze + retomada da ultima midia) rode 1x ao ligar/abrir o launcher
     private static boolean sBootAutoStartDone = false;
@@ -120,8 +134,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private TextView mThemeBtn;
     private TextView mSpeedValue;
     private TextView mGpsStatus;
-    private TextView mDockHomeBtn;
-    private TextView mDockAppsBtn;
+    private LinearLayout mDockHomeBtn;
+    private LinearLayout mDockAppsBtn;
     private TextView mDockCustomLabelView;
     private LinearLayout mNavCard;
     private LinearLayout mMediaCard;
@@ -135,6 +149,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private TextView mRadarInfoBadge;
     private TextView mRadarInfoTitle;
     private TextView mRadarInfoDetail;
+    private TextView mRadarLimitSign;
 
     // Media UI
     private TextView mMediaAppLabel;
@@ -143,11 +158,12 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private LinearLayout mMusicContentGroup;
     private FrameLayout mVideoModeContainer;
     private ImageView mVideoThumbView;
-    private TextView mVideoPlaceholder;
+    private ImageView mVideoPlaceholder;
     private TextView mVideoTitleOverlay;
     private TextView mVideoChannelOverlay;
     private ImageView mAlbumArtView;
-    private TextView mAlbumPlaceholder;
+    private ImageView mAlbumPlaceholder;
+    private FrameLayout mArtFrame;
     private TextView mMediaTitle;
     private TextView mMediaArtist;
     private TextView mMediaAlbum;
@@ -159,7 +175,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private ProgressBar mMediaProgress;
     private TextView mMediaCurTime;
     private TextView mMediaDurTime;
-    private TextView mPlayPauseBtn;
+    private ImageView mPlayPauseBtn;
 
     private boolean mShowLyrics = true;
     private boolean mVideoModeActive = false;
@@ -202,6 +218,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mCustomPkg = mPrefs.getString(KEY_CUSTOM_PKG, resolveRadarBotPackage());
         mCustomLabel = mPrefs.getString(KEY_CUSTOM_LABEL, "RadarBot");
 
+        AdbWifiKeeper.ensureAdbWifi(this);
         buildUi();
         applyTheme();
         loadInstalledAppsAsync();
@@ -388,6 +405,40 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         return gd;
     }
 
+    /** Fundo arredondado com ripple: feedback imediato de toque (carro vibrando). */
+    private Drawable touchBg(int color, int radiusDp, int strokeColor, int strokeDp) {
+        GradientDrawable content = roundedBg(color, radiusDp, strokeColor, strokeDp);
+        GradientDrawable mask = roundedBg(Color.WHITE, radiusDp, 0, 0);
+        return new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), content, mask);
+    }
+
+    /** Alvo de toque acessivel: clicavel, focavel e com descricao para leitores de tela. */
+    private void makeTouchable(View v, String contentDescription) {
+        v.setClickable(true);
+        v.setFocusable(true);
+        v.setContentDescription(contentDescription);
+    }
+
+    /** Icone vetorial tingido (res/drawable/ic_*.xml), sem glifo/emoji. */
+    private ImageView makeIcon(int resId, int sizeDp, int tintColor) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(resId);
+        iv.setColorFilter(tintColor);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return iv;
+    }
+
+    /** Icone composto a esquerda de um TextView (pills), tingido na cor do texto. */
+    private void setPillIcon(TextView tv, int resId, int tintColor) {
+        Drawable d = getResources().getDrawable(resId).mutate();
+        d.setTint(tintColor);
+        int sz = dp(20);
+        d.setBounds(0, 0, sz, sz);
+        tv.setCompoundDrawables(d, null, null, null);
+        tv.setCompoundDrawablePadding(dp(6));
+    }
+
     private Drawable buildMediaProgressDrawable() {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0x2EFFFFFF);
@@ -395,7 +446,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         GradientDrawable fg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFFF43F5E, 0xFFFB7185});
+                new int[]{COLOR_ACCENT_DARK, COLOR_ACCENT});
         fg.setCornerRadius(dp(4));
 
         ClipDrawable clip = new ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL);
@@ -419,28 +470,28 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mRootLayout.addView(mDockLayout, new LinearLayout.LayoutParams(
                 dp(80), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        mDockHomeBtn = addDockButton("⌂", "Home", 0xFF38BDF8, true, new View.OnClickListener() {
+        mDockHomeBtn = addDockButton(R.drawable.ic_home, "Home", true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showPanel(false);
             }
         });
 
-        addDockButton("➤", "Waze", 0xFF22D3EE, false, new View.OnClickListener() {
+        addDockButton(R.drawable.ic_navigation, "Waze", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchPackageWithFallback(PKG_WAZE, PKG_MAPS, "Waze");
             }
         });
 
-        addDockButton("♫", "Music", 0xFFFB7185, false, new View.OnClickListener() {
+        addDockButton(R.drawable.ic_music, "Music", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchPackageWithFallback(PKG_APPLE_MUSIC, mActiveMediaPkg, "Apple Music");
             }
         });
 
-        addDockButton("▶", "YT Prem", 0xFFEF4444, false, new View.OnClickListener() {
+        addDockButton(R.drawable.ic_play, "YT Prem", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchPackageWithFallback(PKG_YOUTUBE, null, "YouTube");
@@ -451,22 +502,19 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         customWrap.setOrientation(LinearLayout.VERTICAL);
         customWrap.setGravity(Gravity.CENTER);
         customWrap.setPadding(dp(4), dp(6), dp(4), dp(6));
-        customWrap.setBackground(roundedBg(0x14FFFFFF, 14, 0x26FBBF24, 1));
+        customWrap.setBackground(touchBg(0x14FFFFFF, 14, 0x3338BDF8, 1));
+        makeTouchable(customWrap, "Atalho fixado: " + mCustomLabel);
         LinearLayout.LayoutParams customLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         customLp.setMargins(0, dp(3), 0, dp(3));
 
-        TextView customIcon = new TextView(this);
-        customIcon.setText("★");
-        customIcon.setTextColor(0xCCFCD34D);
-        customIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-        customIcon.setGravity(Gravity.CENTER);
+        ImageView customIcon = makeIcon(R.drawable.ic_star, 26, COLOR_ACCENT);
         customWrap.addView(customIcon);
 
         mDockCustomLabelView = new TextView(this);
         mDockCustomLabelView.setText(mCustomLabel);
         mDockCustomLabelView.setTextColor(0xDDE2E8F0);
-        mDockCustomLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        mDockCustomLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         mDockCustomLabelView.setTypeface(Typeface.DEFAULT_BOLD);
         mDockCustomLabelView.setSingleLine(true);
         mDockCustomLabelView.setEllipsize(TextUtils.TruncateAt.END);
@@ -484,13 +532,13 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             public boolean onLongClick(View v) {
                 showPanel(true);
                 Toast.makeText(MainActivity.this,
-                        "Toque em ★ em qualquer app para fixar na dock", Toast.LENGTH_SHORT).show();
+                        "Toque em Fixar em qualquer app para fixar na dock", Toast.LENGTH_SHORT).show();
                 return true;
             }
         });
         mDockLayout.addView(customWrap, customLp);
 
-        mDockAppsBtn = addDockButton("⊞", "Apps", 0xFFE2E8F0, false, new View.OnClickListener() {
+        mDockAppsBtn = addDockButton(R.drawable.ic_apps, "Apps", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showPanel(!mShowingApps);
@@ -509,23 +557,26 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mTopBar.setGravity(Gravity.CENTER_VERTICAL);
         mTopBar.setPadding(dp(14), dp(6), dp(14), dp(6));
         rightCol.addView(mTopBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
 
         mClockText = new TextView(this);
         mClockText.setText("00:00");
-        mClockText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        mClockText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         mClockText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         mTopBar.addView(mClockText);
 
         mDateText = new TextView(this);
-        mDateText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        mDateText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         mDateText.setPadding(dp(10), 0, dp(10), 0);
         mTopBar.addView(mDateText);
 
-        mNetBadge = makePill("📶 4G Claro", 0x3310B981, 0xFF6EE7B7);
+        mNetBadge = makePill("4G Claro", 0x2234D399, COLOR_OK);
+        setPillIcon(mNetBadge, R.drawable.ic_signal, COLOR_OK);
         mTopBar.addView(mNetBadge);
 
-        mRadarBadge = makePill("🚨 RadarBot", 0x33EF4444, 0xFFFCA5A5);
+        mRadarBadge = makePill("Radar", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_TEXT_DIM);
+        makeTouchable(mRadarBadge, "Abrir RadarBot");
         mRadarBadge.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -537,16 +588,10 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         View spacer = new View(this);
         mTopBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        mRamBadge = makePill("⚡ RAM", 0x33A855F7, 0xFFD8B4FE);
-        mRamBadge.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runTurboRamClean();
-            }
-        });
-        mTopBar.addView(mRamBadge);
-
-        mThemeBtn = makePill("🌙", 0x26FFFFFF, 0xFFFFFFFF);
+        // Medidor/Turbo RAM saiu da topbar (diagnostico, nao direcao): vive no painel Apps.
+        mThemeBtn = makePill("Noite", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(mThemeBtn, R.drawable.ic_moon, COLOR_TEXT);
+        makeTouchable(mThemeBtn, "Alternar tema dia e noite");
         mThemeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -570,19 +615,25 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         setContentView(mRootLayout);
     }
 
-    private TextView addDockButton(String icon, String label, int accentColor, boolean active,
-                                   View.OnClickListener listener) {
-        TextView btn = new TextView(this);
-        btn.setText(icon + "\n" + label);
+    private LinearLayout addDockButton(int iconRes, String label, boolean active,
+                                       View.OnClickListener listener) {
+        LinearLayout btn = new LinearLayout(this);
+        btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        btn.setTypeface(Typeface.DEFAULT_BOLD);
-        btn.setTextColor(active ? accentColor : 0xFFE2E8F0);
-        btn.setLineSpacing(dp(2), 1f);
-        btn.setBackground(active
-                ? roundedBg(0x3338BDF8, 14, 0x8838BDF8, 1)
-                : roundedBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
+        ImageView icon = makeIcon(iconRes, 28, active ? COLOR_ACCENT : COLOR_TEXT);
+        btn.addView(icon);
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(active ? COLOR_ACCENT : COLOR_TEXT);
+        tv.setPadding(0, dp(3), 0, 0);
+        btn.addView(tv);
+        btn.setTag(new View[]{icon, tv});
+        styleDockButton(btn, active);
         btn.setOnClickListener(listener);
+        makeTouchable(btn, label);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -591,14 +642,27 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         return btn;
     }
 
+    private void styleDockButton(LinearLayout btn, boolean active) {
+        btn.setBackground(active
+                ? touchBg(0x3338BDF8, 14, 0x8838BDF8, 1)
+                : touchBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
+        View[] parts = (View[]) btn.getTag();
+        if (parts != null) {
+            ((ImageView) parts[0]).setColorFilter(active ? COLOR_ACCENT : COLOR_TEXT);
+            ((TextView) parts[1]).setTextColor(active ? COLOR_ACCENT : COLOR_TEXT);
+        }
+    }
+
     private TextView makePill(String text, int bgColor, int textColor) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(textColor);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(dp(9), dp(4), dp(9), dp(4));
-        tv.setBackground(roundedBg(bgColor, 16, textColor & 0x55FFFFFF, 1));
+        tv.setGravity(Gravity.CENTER);
+        tv.setMinHeight(dp(48));
+        tv.setPadding(dp(14), dp(6), dp(14), dp(6));
+        tv.setBackground(touchBg(bgColor, 16, textColor & 0x55FFFFFF, 1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(3), 0, dp(3), 0);
@@ -626,16 +690,16 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         navHeader.setOrientation(LinearLayout.HORIZONTAL);
         navHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView navTitle = new TextView(this);
-        navTitle.setText("COCKPIT v3.7 • NAVEGAÇÃO");
-        navTitle.setTextColor(0xFF38BDF8);
+        navTitle.setText("NAVEGAÇÃO");
+        navTitle.setTextColor(COLOR_ACCENT);
         navTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         navTitle.setTypeface(Typeface.DEFAULT_BOLD);
         navHeader.addView(navTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         mGpsStatus = new TextView(this);
-        mGpsStatus.setText("🛰 GPS buscando...");
-        mGpsStatus.setTextColor(0xFF94A3B8);
+        mGpsStatus.setText("GPS buscando...");
+        mGpsStatus.setTextColor(COLOR_TEXT_DIM);
         mGpsStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         navHeader.addView(mGpsStatus);
         mNavCard.addView(navHeader);
@@ -644,7 +708,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mNavInfoCard = new LinearLayout(this);
         mNavInfoCard.setOrientation(LinearLayout.VERTICAL);
         mNavInfoCard.setPadding(dp(12), dp(10), dp(12), dp(10));
-        mNavInfoCard.setBackground(roundedBg(0x330284C7, 14, 0x6638BDF8, 1));
+        mNavInfoCard.setBackground(touchBg(0x330284C7, 14, 0x6638BDF8, 1));
+        makeTouchable(mNavInfoCard, "Abrir navegação");
         mNavInfoCard.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -656,8 +721,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         navInfoLp.setMargins(0, dp(10), 0, dp(8));
 
         mNavInfoSource = new TextView(this);
-        mNavInfoSource.setText("🗺 TRAJETO • WAZE / GOOGLE MAPS");
-        mNavInfoSource.setTextColor(0xFF7DD3FC);
+        mNavInfoSource.setText("TRAJETO • WAZE / GOOGLE MAPS");
+        mNavInfoSource.setTextColor(COLOR_ACCENT);
         mNavInfoSource.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mNavInfoSource.setTypeface(Typeface.DEFAULT_BOLD);
         mNavInfoCard.addView(mNavInfoSource);
@@ -665,7 +730,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mNavInfoPrimary = new TextView(this);
         mNavInfoPrimary.setText("Nenhuma rota ativa");
         mNavInfoPrimary.setTextColor(Color.WHITE);
-        mNavInfoPrimary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        // v3.8.5: 30sp -> 23sp, proporcional ao card de radares (20sp) e a midia (21sp)
+        mNavInfoPrimary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         mNavInfoPrimary.setTypeface(Typeface.DEFAULT_BOLD);
         mNavInfoPrimary.setMaxLines(2);
         mNavInfoPrimary.setEllipsize(TextUtils.TruncateAt.END);
@@ -675,7 +741,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mNavInfoSecondary = new TextView(this);
         mNavInfoSecondary.setText("Inicie uma rota no Waze ou Maps");
         mNavInfoSecondary.setTextColor(0xFFCBD5E1);
-        mNavInfoSecondary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        mNavInfoSecondary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         mNavInfoSecondary.setSingleLine(true);
         mNavInfoSecondary.setEllipsize(TextUtils.TruncateAt.END);
         mNavInfoSecondary.setPadding(0, dp(2), 0, 0);
@@ -683,11 +749,13 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         mNavCard.addView(mNavInfoCard, navInfoLp);
 
-        // ---- Linha 2: Card de Radares (RadarBot Ao Vivo, largura cheia) ----
+        // ---- Linha 2: Card de alerta de radar (sem marca, com placa de limite) ----
         mRadarInfoCard = new LinearLayout(this);
-        mRadarInfoCard.setOrientation(LinearLayout.VERTICAL);
+        mRadarInfoCard.setOrientation(LinearLayout.HORIZONTAL);
+        mRadarInfoCard.setGravity(Gravity.CENTER_VERTICAL);
         mRadarInfoCard.setPadding(dp(12), dp(10), dp(12), dp(10));
-        mRadarInfoCard.setBackground(roundedBg(0x33EF4444, 14, 0x66F87171, 1));
+        mRadarInfoCard.setBackground(touchBg(0x14FFFFFF, 14, 0x33FFFFFF, 1));
+        makeTouchable(mRadarInfoCard, "Abrir RadarBot");
         mRadarInfoCard.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -695,31 +763,54 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             }
         });
 
+        LinearLayout radarTextCol = new LinearLayout(this);
+        radarTextCol.setOrientation(LinearLayout.VERTICAL);
+        mRadarInfoCard.addView(radarTextCol,
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         mRadarInfoBadge = new TextView(this);
-        mRadarInfoBadge.setText("🚨 RADARES • RADARBOT");
-        mRadarInfoBadge.setTextColor(0xFFFCA5A5);
+        mRadarInfoBadge.setText("ALERTA DE RADAR");
+        mRadarInfoBadge.setTextColor(COLOR_TEXT_DIM);
         mRadarInfoBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mRadarInfoBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        mRadarInfoCard.addView(mRadarInfoBadge);
+        radarTextCol.addView(mRadarInfoBadge);
 
         mRadarInfoTitle = new TextView(this);
-        mRadarInfoTitle.setText("RadarBot em espera");
+        mRadarInfoTitle.setText("Sem alerta no momento");
         mRadarInfoTitle.setTextColor(Color.WHITE);
-        mRadarInfoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        mRadarInfoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         mRadarInfoTitle.setTypeface(Typeface.DEFAULT_BOLD);
         mRadarInfoTitle.setMaxLines(2);
         mRadarInfoTitle.setEllipsize(TextUtils.TruncateAt.END);
         mRadarInfoTitle.setPadding(0, dp(3), 0, 0);
-        mRadarInfoCard.addView(mRadarInfoTitle);
+        radarTextCol.addView(mRadarInfoTitle);
 
         mRadarInfoDetail = new TextView(this);
         mRadarInfoDetail.setText("Toque para abrir alertas em tempo real");
-        mRadarInfoDetail.setTextColor(0xFFFEE2E2);
-        mRadarInfoDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        mRadarInfoDetail.setTextColor(COLOR_TEXT);
+        mRadarInfoDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         mRadarInfoDetail.setMaxLines(2);
         mRadarInfoDetail.setEllipsize(TextUtils.TruncateAt.END);
         mRadarInfoDetail.setPadding(0, dp(2), 0, 0);
-        mRadarInfoCard.addView(mRadarInfoDetail);
+        radarTextCol.addView(mRadarInfoDetail);
+
+        // Placa circular de limite (estilo sinalizacao): so aparece em alerta
+        // quando o limite daquele radar veio no texto do alerta.
+        mRadarLimitSign = new TextView(this);
+        mRadarLimitSign.setGravity(Gravity.CENTER);
+        mRadarLimitSign.setTextColor(0xFF111827);
+        mRadarLimitSign.setTypeface(Typeface.DEFAULT_BOLD);
+        mRadarLimitSign.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        mRadarLimitSign.setLineSpacing(0f, 0.9f);
+        GradientDrawable signBg = new GradientDrawable();
+        signBg.setShape(GradientDrawable.OVAL);
+        signBg.setColor(Color.WHITE);
+        signBg.setStroke(dp(6), 0xFFDC2626);
+        mRadarLimitSign.setBackground(signBg);
+        mRadarLimitSign.setVisibility(View.GONE);
+        LinearLayout.LayoutParams signLp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        signLp.setMargins(dp(10), 0, 0, 0);
+        mRadarInfoCard.addView(mRadarLimitSign, signLp);
 
         LinearLayout.LayoutParams radarLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -746,14 +837,14 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         TextView speedUnit = new TextView(this);
         speedUnit.setText("km/h");
-        speedUnit.setTextColor(0xFF7DD3FC);
+        speedUnit.setTextColor(COLOR_ACCENT);
         speedUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         speedUnit.setTypeface(Typeface.DEFAULT_BOLD);
         speedLabels.addView(speedUnit);
 
         TextView speedSub = new TextView(this);
         speedSub.setText("Velocímetro GPS Ao Vivo");
-        speedSub.setTextColor(0xFF94A3B8);
+        speedSub.setTextColor(COLOR_TEXT_DIM);
         speedSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         speedLabels.addView(speedSub);
 
@@ -774,20 +865,16 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mediaHeader.setGravity(Gravity.CENTER_VERTICAL);
 
         mMediaAppLabel = new TextView(this);
-        mMediaAppLabel.setText("🎵 APPLE MUSIC");
-        mMediaAppLabel.setTextColor(0xFFFDA4AF);
+        mMediaAppLabel.setText("APPLE MUSIC");
+        mMediaAppLabel.setTextColor(COLOR_ACCENT);
         mMediaAppLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         mMediaAppLabel.setTypeface(Typeface.DEFAULT_BOLD);
         mediaHeader.addView(mMediaAppLabel, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        mLyricsToggleBtn = new TextView(this);
-        mLyricsToggleBtn.setText("🎤 Letra");
-        mLyricsToggleBtn.setTextColor(0xFFFFE4E6);
-        mLyricsToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        mLyricsToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        mLyricsToggleBtn.setPadding(dp(9), dp(4), dp(9), dp(4));
-        mLyricsToggleBtn.setBackground(roundedBg(0x66F43F5E, 10, 0xAAFB7185, 1));
+        mLyricsToggleBtn = makePill("Letra", 0x330284C7, COLOR_TEXT);
+        setPillIcon(mLyricsToggleBtn, R.drawable.ic_mic, COLOR_ACCENT);
+        makeTouchable(mLyricsToggleBtn, "Mostrar ou ocultar a letra");
         mLyricsToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -805,13 +892,9 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         lyrBtnLp.setMargins(0, 0, dp(6), 0);
         mediaHeader.addView(mLyricsToggleBtn, lyrBtnLp);
 
-        mVideoToggleBtn = new TextView(this);
-        mVideoToggleBtn.setText("🎬 Vídeo");
-        mVideoToggleBtn.setTextColor(0xFFFFE4E6);
-        mVideoToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        mVideoToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        mVideoToggleBtn.setPadding(dp(9), dp(4), dp(9), dp(4));
-        mVideoToggleBtn.setBackground(roundedBg(0x33EF4444, 10, 0x88F87171, 1));
+        mVideoToggleBtn = makePill("Vídeo", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(mVideoToggleBtn, R.drawable.ic_video, COLOR_TEXT_DIM);
+        makeTouchable(mVideoToggleBtn, "Alternar janela de vídeo");
         mVideoToggleBtn.setVisibility(View.GONE);
         mVideoToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -824,13 +907,11 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         vidBtnLp.setMargins(0, 0, dp(6), 0);
         mediaHeader.addView(mVideoToggleBtn, vidBtnLp);
 
-        TextView fullBtn = new TextView(this);
-        fullBtn.setText("⤢");
-        fullBtn.setTextColor(0xFFFFE4E6);
-        fullBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        fullBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        fullBtn.setPadding(dp(9), dp(4), dp(9), dp(4));
-        fullBtn.setBackground(roundedBg(0x44F43F5E, 10, 0x88FB7185, 1));
+        ImageView fullBtn = makeIcon(R.drawable.ic_fullscreen, 24, COLOR_TEXT);
+        fullBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        fullBtn.setBackground(touchBg(0x14FFFFFF, 12, 0x33FFFFFF, 1));
+        makeTouchable(fullBtn, "Abrir mídia em tela cheia");
+        fullBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         fullBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -861,14 +942,12 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout artFrame = new FrameLayout(this);
-        artFrame.setBackground(gradientCard(0xFFBE123C, 0xFF3B0764, 14, 0x44FFFFFF));
+        mArtFrame = artFrame;
+        artFrame.setBackground(gradientCard(0xFF0C4A6E, 0xFF082F49, 14, 0x4438BDF8));
         artFrame.setClipToOutline(true);
 
-        mAlbumPlaceholder = new TextView(this);
-        mAlbumPlaceholder.setText("♫");
-        mAlbumPlaceholder.setTextColor(0xDDFFFFFF);
-        mAlbumPlaceholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
-        mAlbumPlaceholder.setGravity(Gravity.CENTER);
+        mAlbumPlaceholder = makeIcon(R.drawable.ic_music, 36, 0xDDFFFFFF);
+        mAlbumPlaceholder.setPadding(dp(18), dp(18), dp(18), dp(18));
         artFrame.addView(mAlbumPlaceholder, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -878,13 +957,15 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         artFrame.addView(mAlbumArtView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        makeTouchable(artFrame, "Abrir o app de música");
         artFrame.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchPackageWithFallback(mActiveMediaPkg, PKG_APPLE_MUSIC, "Apple Music");
             }
         });
-        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(84), dp(84));
+        artFrame.setTag(artLp);
         artLp.setMargins(0, 0, dp(14), 0);
         artRow.addView(artFrame, artLp);
 
@@ -894,7 +975,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mMediaTitle = new TextView(this);
         mMediaTitle.setText("Toque para ouvir");
         mMediaTitle.setTextColor(Color.WHITE);
-        mMediaTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        mMediaTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         mMediaTitle.setTypeface(Typeface.DEFAULT_BOLD);
         mMediaTitle.setSingleLine(true);
         mMediaTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -903,16 +984,16 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mMediaArtist = new TextView(this);
         mMediaArtist.setText("Apple Music");
         mMediaArtist.setTextColor(0xFFCBD5E1);
-        mMediaArtist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        mMediaArtist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         mMediaArtist.setSingleLine(true);
         mMediaArtist.setEllipsize(TextUtils.TruncateAt.END);
         mMediaArtist.setPadding(0, dp(3), 0, 0);
         metaCol.addView(mMediaArtist);
 
         mMediaAlbum = new TextView(this);
-        mMediaAlbum.setText("Toque em ▶ para retomar");
-        mMediaAlbum.setTextColor(0xFFFDA4AF);
-        mMediaAlbum.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        mMediaAlbum.setText("Toque em reproduzir para retomar");
+        mMediaAlbum.setTextColor(COLOR_TEXT_DIM);
+        mMediaAlbum.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         mMediaAlbum.setSingleLine(true);
         mMediaAlbum.setEllipsize(TextUtils.TruncateAt.END);
         mMediaAlbum.setPadding(0, dp(2), 0, 0);
@@ -925,8 +1006,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mLyricsContainer = new LinearLayout(this);
         mLyricsContainer.setOrientation(LinearLayout.VERTICAL);
         mLyricsContainer.setGravity(Gravity.CENTER_VERTICAL);
-        mLyricsContainer.setPadding(dp(14), dp(8), dp(14), dp(8));
-        mLyricsContainer.setBackground(roundedBg(0x45000000, 14, 0x33FB7185, 1));
+        mLyricsContainer.setPadding(dp(14), dp(6), dp(14), dp(6));
+        mLyricsContainer.setBackground(roundedBg(0x45000000, 14, 0x3338BDF8, 1));
         LinearLayout.LayoutParams lyrBoxLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 
@@ -935,20 +1016,24 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         lyrHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
 
         mLyricsTag = new TextView(this);
-        mLyricsTag.setText("🎤 LETRA AO VIVO");
-        mLyricsTag.setTextColor(0xFFFDA4AF);
-        mLyricsTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        mLyricsTag.setText("LETRA AO VIVO");
+        mLyricsTag.setTextColor(COLOR_ACCENT);
+        mLyricsTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mLyricsTag.setTypeface(Typeface.DEFAULT_BOLD);
         lyrHeaderRow.addView(mLyricsTag, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView syncMinus = new TextView(this);
         syncMinus.setText("−0.5s");
-        syncMinus.setTextColor(0xBBFDA4AF);
-        syncMinus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        syncMinus.setTextColor(COLOR_TEXT);
+        syncMinus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         syncMinus.setTypeface(Typeface.DEFAULT_BOLD);
-        syncMinus.setPadding(dp(6), dp(2), dp(6), dp(2));
-        syncMinus.setBackground(roundedBg(0x22FFFFFF, 8, 0x33FB7185, 1));
+        syncMinus.setGravity(Gravity.CENTER);
+        syncMinus.setMinWidth(dp(56));
+        syncMinus.setMinHeight(dp(48));
+        syncMinus.setPadding(dp(10), dp(6), dp(10), dp(6));
+        syncMinus.setBackground(touchBg(0x14FFFFFF, 10, 0x3338BDF8, 1));
+        makeTouchable(syncMinus, "Ajustar sincronia da letra");
         syncMinus.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -963,11 +1048,15 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         TextView syncPlus = new TextView(this);
         syncPlus.setText("+0.5s");
-        syncPlus.setTextColor(0xBBFDA4AF);
-        syncPlus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        syncPlus.setTextColor(COLOR_TEXT);
+        syncPlus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         syncPlus.setTypeface(Typeface.DEFAULT_BOLD);
-        syncPlus.setPadding(dp(6), dp(2), dp(6), dp(2));
-        syncPlus.setBackground(roundedBg(0x22FFFFFF, 8, 0x33FB7185, 1));
+        syncPlus.setGravity(Gravity.CENTER);
+        syncPlus.setMinWidth(dp(56));
+        syncPlus.setMinHeight(dp(48));
+        syncPlus.setPadding(dp(10), dp(6), dp(10), dp(6));
+        syncPlus.setBackground(touchBg(0x14FFFFFF, 10, 0x3338BDF8, 1));
+        makeTouchable(syncPlus, "Ajustar sincronia da letra");
         syncPlus.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -981,7 +1070,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mLyricPrev = new TextView(this);
         mLyricPrev.setText("");
         mLyricPrev.setTextColor(0x73CBD5E1);
-        mLyricPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        mLyricPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        mLyricPrev.setIncludeFontPadding(false);
         mLyricPrev.setSingleLine(true);
         mLyricPrev.setEllipsize(TextUtils.TruncateAt.END);
         mLyricPrev.setPadding(0, dp(4), 0, dp(2));
@@ -990,17 +1080,19 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mLyricCurrent = new TextView(this);
         mLyricCurrent.setText("Reproduza uma música para ver a letra sincronizada");
         mLyricCurrent.setTextColor(Color.WHITE);
-        mLyricCurrent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        mLyricCurrent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        mLyricCurrent.setIncludeFontPadding(false);
         mLyricCurrent.setTypeface(Typeface.DEFAULT_BOLD);
         mLyricCurrent.setMaxLines(2);
         mLyricCurrent.setEllipsize(TextUtils.TruncateAt.END);
-        mLyricCurrent.setLineSpacing(dp(2), 1f);
+        mLyricCurrent.setLineSpacing(dp(1), 1f);
         mLyricsContainer.addView(mLyricCurrent);
 
         mLyricNext = new TextView(this);
         mLyricNext.setText("");
-        mLyricNext.setTextColor(0x99FDA4AF);
-        mLyricNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        mLyricNext.setTextColor(0x99CBD5E1);
+        mLyricNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        mLyricNext.setIncludeFontPadding(false);
         mLyricNext.setSingleLine(true);
         mLyricNext.setEllipsize(TextUtils.TruncateAt.END);
         mLyricNext.setPadding(0, dp(3), 0, 0);
@@ -1010,7 +1102,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         // --- MODO B: JANELA DE VIDEO (OCUPA O ESPACO DE CAPA + ALBUM + LETRA) ---
         mVideoModeContainer = new FrameLayout(this);
-        mVideoModeContainer.setBackground(gradientCard(0xFF1E1B4B, 0xFF090D16, 14, 0x88EF4444));
+        mVideoModeContainer.setBackground(gradientCard(0xFF0C4A6E, 0xFF090D16, 14, 0x6638BDF8));
         mVideoModeContainer.setClipToOutline(true);
         mVideoModeContainer.setVisibility(View.GONE);
         mediaBodySlot.addView(mVideoModeContainer, new FrameLayout.LayoutParams(
@@ -1022,11 +1114,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mVideoModeContainer.addView(mVideoThumbView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        mVideoPlaceholder = new TextView(this);
-        mVideoPlaceholder.setText("🎬");
-        mVideoPlaceholder.setTextColor(0x88FFFFFF);
-        mVideoPlaceholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
-        mVideoPlaceholder.setGravity(Gravity.CENTER);
+        mVideoPlaceholder = makeIcon(R.drawable.ic_video, 56, 0x88FFFFFF);
+        mVideoPlaceholder.setPadding(dp(24), dp(24), dp(24), dp(24));
         mVideoModeContainer.addView(mVideoPlaceholder, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -1040,8 +1129,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView vidTag = new TextView(this);
-        vidTag.setText("🎬 VÍDEO EM REPRODUÇÃO");
-        vidTag.setTextColor(0xFFFCA5A5);
+        vidTag.setText("VÍDEO EM REPRODUÇÃO");
+        vidTag.setTextColor(COLOR_ACCENT);
         vidTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         vidTag.setTypeface(Typeface.DEFAULT_BOLD);
         vidTag.setGravity(Gravity.CENTER);
@@ -1069,13 +1158,15 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         videoOverlay.addView(mVideoChannelOverlay);
 
         TextView dockVideoHereBtn = new TextView(this);
-        dockVideoHereBtn.setText("▶  EXIBIR VÍDEO NESTA JANELA");
+        dockVideoHereBtn.setText("EXIBIR VÍDEO NESTA JANELA");
         dockVideoHereBtn.setTextColor(Color.WHITE);
         dockVideoHereBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         dockVideoHereBtn.setTypeface(Typeface.DEFAULT_BOLD);
         dockVideoHereBtn.setGravity(Gravity.CENTER);
+        dockVideoHereBtn.setMinHeight(dp(56));
         dockVideoHereBtn.setPadding(dp(14), dp(10), dp(14), dp(10));
-        dockVideoHereBtn.setBackground(gradientCard(0xFFDC2626, 0xFF991B1B, 12, 0x88FCA5A5));
+        dockVideoHereBtn.setBackground(touchBg(COLOR_ACCENT_DARK, 12, 0x8838BDF8, 1));
+        makeTouchable(dockVideoHereBtn, "Exibir vídeo nesta janela");
         dockVideoHereBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1086,11 +1177,14 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView expandVideoBtn = new TextView(this);
-        expandVideoBtn.setText("⤢ Abrir na área delimitada grande");
+        expandVideoBtn.setText("Abrir na área delimitada grande");
         expandVideoBtn.setTextColor(0xFFE2E8F0);
         expandVideoBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         expandVideoBtn.setGravity(Gravity.CENTER);
-        expandVideoBtn.setPadding(dp(8), dp(8), dp(8), dp(4));
+        expandVideoBtn.setMinHeight(dp(48));
+        expandVideoBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        expandVideoBtn.setBackground(touchBg(0x14FFFFFF, 10, 0x33FFFFFF, 1));
+        makeTouchable(expandVideoBtn, "Abrir vídeo na área grande");
         expandVideoBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1137,21 +1231,21 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         controlsRow.setOrientation(LinearLayout.HORIZONTAL);
         controlsRow.setGravity(Gravity.CENTER);
         mMediaCard.addView(controlsRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(76)));
 
-        addMediaControl(controlsRow, "⏮", 52, 0x26FFFFFF, new View.OnClickListener() {
+        addMediaControl(controlsRow, R.drawable.ic_skip_prev, 56, 0x14FFFFFF, "Faixa anterior", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 MediaBridgeService.skipPrevious(MainActivity.this);
             }
         });
-        mPlayPauseBtn = addMediaControl(controlsRow, "▶", 60, 0xFFE11D48, new View.OnClickListener() {
+        mPlayPauseBtn = addMediaControl(controlsRow, R.drawable.ic_play, 72, COLOR_ACCENT_DARK, "Reproduzir ou pausar", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 MediaBridgeService.togglePlayPause(MainActivity.this);
             }
         });
-        addMediaControl(controlsRow, "⏭", 52, 0x26FFFFFF, new View.OnClickListener() {
+        addMediaControl(controlsRow, R.drawable.ic_skip_next, 56, 0x14FFFFFF, "Próxima faixa", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 MediaBridgeService.skipNext(MainActivity.this);
@@ -1159,17 +1253,16 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         });
     }
 
-    private TextView addMediaControl(LinearLayout row, String symbol, int sizeDp, int bgColor,
-                                     View.OnClickListener listener) {
-        TextView btn = new TextView(this);
-        btn.setText(symbol);
-        btn.setTextColor(Color.WHITE);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeDp > 60 ? 24 : 20);
-        btn.setGravity(Gravity.CENTER);
-        btn.setBackground(roundedBg(bgColor, sizeDp / 2, 0x33FFFFFF, 1));
+    private ImageView addMediaControl(LinearLayout row, int iconRes, int sizeDp, int bgColor,
+                                      String contentDescription,
+                                      View.OnClickListener listener) {
+        ImageView btn = makeIcon(iconRes, sizeDp * 2 / 5, Color.WHITE);
+        btn.setPadding(dp(sizeDp / 4), dp(sizeDp / 4), dp(sizeDp / 4), dp(sizeDp / 4));
+        btn.setBackground(touchBg(bgColor, sizeDp / 2, 0x33FFFFFF, 1));
         btn.setOnClickListener(listener);
+        makeTouchable(btn, contentDescription);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
-        lp.setMargins(dp(12), 0, dp(12), 0);
+        lp.setMargins(dp(14), 0, dp(14), 0);
         row.addView(btn, lp);
         return btn;
     }
@@ -1188,14 +1281,27 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         header.setPadding(0, 0, 0, dp(10));
 
         TextView title = new TextView(this);
-        title.setText("TODOS OS APPS INSTALADOS  •  Toque em ★ para fixar na dock");
-        title.setTextColor(0xFF7DD3FC);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setText("TODOS OS APPS  •  Toque em Fixar para por na dock");
+        title.setTextColor(COLOR_ACCENT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView settingsBtn = makePill("⚙️ Ajustes Android", 0x33FFFFFF, 0xFFFFFFFF);
+        mRamBadge = makePill("RAM", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(mRamBadge, R.drawable.ic_bolt, COLOR_ACCENT);
+        makeTouchable(mRamBadge, "Memória livre. Toque para limpar processos em segundo plano");
+        mRamBadge.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runTurboRamClean();
+            }
+        });
+        header.addView(mRamBadge);
+
+        TextView settingsBtn = makePill("Ajustes Android", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(settingsBtn, R.drawable.ic_tune, COLOR_TEXT_DIM);
+        makeTouchable(settingsBtn, "Abrir ajustes do Android");
         settingsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1207,7 +1313,9 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         });
         header.addView(settingsBtn);
 
-        TextView closeBtn = makePill("✕ Fechar", 0x33EF4444, 0xFFFCA5A5);
+        TextView closeBtn = makePill("Fechar", 0x14FFFFFF, COLOR_TEXT);
+        setPillIcon(closeBtn, R.drawable.ic_close, COLOR_TEXT_DIM);
+        makeTouchable(closeBtn, "Fechar lista de apps");
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1232,15 +1340,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mHomePanel.setVisibility(showApps ? View.GONE : View.VISIBLE);
         mAppsPanel.setVisibility(showApps ? View.VISIBLE : View.GONE);
 
-        mDockHomeBtn.setBackground(!showApps
-                ? roundedBg(0x3338BDF8, 14, 0x8838BDF8, 1)
-                : roundedBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
-        mDockHomeBtn.setTextColor(!showApps ? 0xFF38BDF8 : 0xFFE2E8F0);
-
-        mDockAppsBtn.setBackground(showApps
-                ? roundedBg(0x3338BDF8, 14, 0x8838BDF8, 1)
-                : roundedBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
-        mDockAppsBtn.setTextColor(showApps ? 0xFF38BDF8 : 0xFFE2E8F0);
+        styleDockButton(mDockHomeBtn, !showApps);
+        styleDockButton(mDockAppsBtn, showApps);
 
         if (showApps && mCachedApps.isEmpty()) {
             loadInstalledAppsAsync();
@@ -1254,18 +1355,20 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             mTopBar.setBackgroundColor(0xCC0D1526);
             mClockText.setTextColor(Color.WHITE);
             mDateText.setTextColor(0xFF94A3B8);
-            mThemeBtn.setText("🌙 Noite");
+            mThemeBtn.setText("Noite");
+            setPillIcon(mThemeBtn, R.drawable.ic_moon, COLOR_TEXT);
             mNavCard.setBackground(gradientCard(0xFF111C33, 0xFF090F1C, 18, 0x2638BDF8));
-            mMediaCard.setBackground(gradientCard(0xFF3B0D1D, 0xFF0D111C, 18, 0x33FB7185));
+            mMediaCard.setBackground(gradientCard(0xFF10233D, 0xFF0D111C, 18, 0x3338BDF8));
         } else {
             mRootLayout.setBackgroundColor(0xFF132238);
             mDockLayout.setBackgroundColor(0xFF0F1D30);
             mTopBar.setBackgroundColor(0xEE172A45);
             mClockText.setTextColor(Color.WHITE);
             mDateText.setTextColor(0xFFE2E8F0);
-            mThemeBtn.setText("☀️ Dia");
+            mThemeBtn.setText("Dia");
+            setPillIcon(mThemeBtn, R.drawable.ic_sun, COLOR_WARN);
             mNavCard.setBackground(gradientCard(0xFF1E3A5F, 0xFF112240, 18, 0x6638BDF8));
-            mMediaCard.setBackground(gradientCard(0xFF6B1D3A, 0xFF1E293B, 18, 0x66FB7185));
+            mMediaCard.setBackground(gradientCard(0xFF1D4E79, 0xFF1E293B, 18, 0x6638BDF8));
         }
     }
 
@@ -1294,7 +1397,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         long afterMb = getAvailableRamMb(am);
         long diff = Math.max(0, afterMb - beforeMb);
         Toast.makeText(this,
-                "⚡ Turbo RAM: " + afterMb + " MB livres (+" + diff + " MB, " + cleaned + " processos limpos)",
+                "Turbo RAM: " + afterMb + " MB livres (+" + diff + " MB, " + cleaned + " processos limpos)",
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -1326,17 +1429,17 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mClockText.setText(mTimeFmt.format(now));
         mDateText.setText(mDateFmt.format(now).toUpperCase(Locale.ROOT));
 
-        String netLabel = "📵 Offline";
-        int netBg = 0x33F59E0B;
-        int netFg = 0xFFFDE68A;
+        String netLabel = "Offline";
+        int netBg = 0x22FBBF24;
+        int netFg = COLOR_WARN;
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkInfo ni = cm != null ? cm.getActiveNetworkInfo() : null;
             if (ni != null && ni.isConnected()) {
                 if (ni.getType() == ConnectivityManager.TYPE_WIFI) {
-                    netLabel = "📶 Wi-Fi";
-                    netBg = 0x3338BDF8;
-                    netFg = 0xFF7DD3FC;
+                    netLabel = "Wi-Fi";
+                    netBg = 0x2238BDF8;
+                    netFg = COLOR_ACCENT;
                 } else {
                     String carrier = "4G";
                     TelephonyManager tm = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
@@ -1344,21 +1447,22 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                             && tm.getNetworkOperatorName().trim().length() > 0) {
                         carrier = tm.getNetworkOperatorName().trim();
                     }
-                    netLabel = "📶 " + carrier + " 4G";
-                    netBg = 0x3310B981;
-                    netFg = 0xFF6EE7B7;
+                    netLabel = carrier + " 4G";
+                    netBg = 0x2234D399;
+                    netFg = COLOR_OK;
                 }
             }
         } catch (Throwable ignored) {
         }
         mNetBadge.setText(netLabel);
         mNetBadge.setTextColor(netFg);
-        mNetBadge.setBackground(roundedBg(netBg, 16, netFg & 0x55FFFFFF, 1));
+        mNetBadge.setBackground(touchBg(netBg, 16, netFg & 0x55FFFFFF, 1));
+        setPillIcon(mNetBadge, R.drawable.ic_signal, netFg);
 
         ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
         if (am != null) {
             long avail = getAvailableRamMb(am);
-            mRamBadge.setText("⚡ " + avail + " MB");
+            mRamBadge.setText("RAM " + avail + " MB");
         }
     }
 
@@ -1376,7 +1480,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                 }
             }
         } catch (SecurityException se) {
-            mGpsStatus.setText("🛰 Sem permissão GPS");
+            mGpsStatus.setText("Sem permissão GPS");
         } catch (Throwable ignored) {
         }
     }
@@ -1389,8 +1493,8 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         mCurrentSpeedKmh = Math.max(0f, speedMs * 3.6f);
         mSpeedValue.setText(String.valueOf(Math.round(mCurrentSpeedKmh)));
         int acc = Math.round(location.getAccuracy());
-        mGpsStatus.setText("🛰 GPS OK (±" + acc + "m)");
-        mGpsStatus.setTextColor(0xFF34D399);
+        mGpsStatus.setText("GPS OK (±" + acc + "m)");
+        mGpsStatus.setTextColor(COLOR_OK);
     }
 
     @Override
@@ -1399,13 +1503,13 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
     @Override
     public void onProviderEnabled(String provider) {
-        mGpsStatus.setText("🛰 GPS ativo");
+        mGpsStatus.setText("GPS ativo");
     }
 
     @Override
     public void onProviderDisabled(String provider) {
         if (!mGpsLocked) {
-            mGpsStatus.setText("🛰 GPS desligado");
+            mGpsStatus.setText("GPS desligado");
         }
     }
 
@@ -1414,13 +1518,13 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         if (snap == null) return;
         mCurrentMedia = snap;
         mActiveMediaPkg = snap.packageName;
-        mMediaAppLabel.setText("🎵 " + snap.appLabel.toUpperCase(Locale.ROOT));
+        mMediaAppLabel.setText(snap.appLabel.toUpperCase(Locale.ROOT));
         mMediaTitle.setText(snap.title);
         mMediaArtist.setText(snap.artist);
         mMediaAlbum.setText(snap.album);
         mVideoTitleOverlay.setText(snap.title);
         mVideoChannelOverlay.setText(snap.artist + " • " + snap.appLabel);
-        mPlayPauseBtn.setText(snap.playing ? "⏸" : "▶");
+        mPlayPauseBtn.setImageResource(snap.playing ? R.drawable.ic_pause : R.drawable.ic_play);
 
         if (snap.artwork != null) {
             mAlbumArtView.setImageBitmap(snap.artwork);
@@ -1454,7 +1558,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             mCurrentLyrics = null;
             mLyricOffsetMs = 0L;
             mLoadingLyrics = true;
-            mLyricsTag.setText("🎤 LETRA AO VIVO");
+            mLyricsTag.setText("LETRA AO VIVO");
             mLyricPrev.setText("");
             mLyricCurrent.setText("Buscando letra...");
             mLyricNext.setText("");
@@ -1501,7 +1605,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         LyricsFetcher.LyricsData data = mCurrentLyrics;
         if (data == null || data.isEmpty()) {
-            mLyricsTag.setText("🎤 LETRA");
+            mLyricsTag.setText("LETRA");
             mLyricPrev.setText("");
             mLyricCurrent.setText("Letra indisponível para esta faixa");
             mLyricNext.setText("Sincroniza automaticamente no Apple Music / Amazon / Spotify");
@@ -1509,16 +1613,16 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         }
 
         if (data.instrumental) {
-            mLyricsTag.setText("🎤 INSTRUMENTAL");
+            mLyricsTag.setText("INSTRUMENTAL");
             mLyricPrev.setText("");
-            mLyricCurrent.setText("♪ Faixa Instrumental ♪");
+            mLyricCurrent.setText("Faixa instrumental");
             mLyricNext.setText("");
             return;
         }
 
         String offsetSuffix = mLyricOffsetMs == 0L ? ""
                 : String.format(Locale.US, " (%+.1fs)", mLyricOffsetMs / 1000.0);
-        mLyricsTag.setText((data.synced ? "🎤 LETRA SINCRONIZADA" : "🎤 LETRA") + offsetSuffix);
+        mLyricsTag.setText((data.synced ? "LETRA SINCRONIZADA" : "LETRA") + offsetSuffix);
         int idx = data.findActiveIndex(Math.max(0L, livePos + mLyricOffsetMs), dur);
         if (idx < 0 || idx >= data.lines.size()) return;
 
@@ -1542,11 +1646,11 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         if (mLyricsToggleBtn == null || mVideoToggleBtn == null) return;
         boolean lyrActive = !mVideoModeActive && mShowLyrics;
         mLyricsToggleBtn.setBackground(lyrActive
-                ? roundedBg(0x66F43F5E, 10, 0xAAFB7185, 1)
-                : roundedBg(0x22FFFFFF, 10, 0x44FFFFFF, 1));
+                ? touchBg(0x4D0284C7, 16, 0xAA38BDF8, 1)
+                : touchBg(0x14FFFFFF, 16, 0x33FFFFFF, 1));
         mVideoToggleBtn.setBackground(mVideoModeActive
-                ? roundedBg(0xCCDC2626, 10, 0xFFFFFFFF, 1)
-                : roundedBg(0x33EF4444, 10, 0x88F87171, 1));
+                ? touchBg(0x4D0284C7, 16, 0xAA38BDF8, 1)
+                : touchBg(0x14FFFFFF, 16, 0x33FFFFFF, 1));
     }
 
     private void launchVideoInsideCardSlot() {
@@ -1593,15 +1697,15 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         if (nav == null) return;
         mActiveNavPkg = nav.packageName;
         if (nav.active) {
-            mNavInfoCard.setBackground(gradientCard(0xCC0369A1, 0xCC0C4A6E, 14, 0xAA7DD3FC));
-            mNavInfoSource.setText("🗺 TRAJETO AO VIVO • " + nav.sourceApp.toUpperCase(Locale.ROOT));
+            mNavInfoCard.setBackground(touchBg(0xCC0369A1, 14, 0xAA38BDF8, 1));
+            mNavInfoSource.setText("TRAJETO AO VIVO • " + nav.sourceApp.toUpperCase(Locale.ROOT));
             mNavInfoSource.setTextColor(0xFFBAE6FD);
             mNavInfoPrimary.setText(nav.primaryText);
             mNavInfoSecondary.setText(nav.secondaryText);
         } else {
-            mNavInfoCard.setBackground(roundedBg(0x220284C7, 14, 0x4438BDF8, 1));
-            mNavInfoSource.setText("🗺 TRAJETO • WAZE / GOOGLE MAPS");
-            mNavInfoSource.setTextColor(0xFF7DD3FC);
+            mNavInfoCard.setBackground(touchBg(0x220284C7, 14, 0x4438BDF8, 1));
+            mNavInfoSource.setText("TRAJETO • WAZE / GOOGLE MAPS");
+            mNavInfoSource.setTextColor(COLOR_ACCENT);
             mNavInfoPrimary.setText("Nenhuma rota ativa");
             mNavInfoSecondary.setText("Inicie uma rota no Waze ou Maps para ver aqui");
         }
@@ -1611,33 +1715,89 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     public void onRadarUpdated(MediaBridgeService.RadarSnapshot radar) {
         if (radar == null) return;
         if (radar.alertActive) {
-            mRadarInfoCard.setBackground(gradientCard(0xFFDC2626, 0xFF991B1B, 14, 0xDDFFFFFF));
-            mRadarInfoBadge.setText("🚨 ALERTA DE RADAR AGORA!");
+            // Vermelho SO aqui: alerta domina a home (card cresce, titulo gigante).
+            mRadarInfoCard.setBackground(touchBg(0xFFB91C1C, 14, 0xDDFFFFFF, 1));
+            mRadarInfoBadge.setText("ALERTA DE RADAR AGORA");
             mRadarInfoBadge.setTextColor(0xFFFEF08A);
             mRadarInfoTitle.setText(radar.title);
             mRadarInfoDetail.setText(radar.detail);
-            mRadarBadge.setText("🚨 RADAR!");
-            mRadarBadge.setBackground(roundedBg(0xDDDC2626, 16, 0xFFFFFFFF, 1));
+            mRadarBadge.setText("RADAR!");
+            setPillIcon(mRadarBadge, R.drawable.ic_warning, Color.WHITE);
+            mRadarBadge.setBackground(touchBg(0xDDDC2626, 16, 0xFFFFFFFF, 1));
             mRadarBadge.setTextColor(Color.WHITE);
+            updateRadarLimitSign(radar.speedLimitKmh, true);
+            setRadarDominant(true);
         } else if (radar.serviceRunning) {
-            mRadarInfoCard.setBackground(roundedBg(0x33EF4444, 14, 0x77F87171, 1));
-            mRadarInfoBadge.setText("🚨 RADARBOT ATIVO");
-            mRadarInfoBadge.setTextColor(0xFFFCA5A5);
+            mRadarInfoCard.setBackground(touchBg(0x1434D399, 14, 0x5534D399, 1));
+            mRadarInfoBadge.setText("MONITORANDO RADARES");
+            mRadarInfoBadge.setTextColor(COLOR_OK);
             mRadarInfoTitle.setText(radar.title);
             mRadarInfoDetail.setText(radar.detail);
-            mRadarBadge.setText("🚨 RadarBot ON");
-            mRadarBadge.setBackground(roundedBg(0x33EF4444, 16, 0x55FCA5A5, 1));
-            mRadarBadge.setTextColor(0xFFFCA5A5);
+            mRadarBadge.setText("Radar ON");
+            setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_OK);
+            mRadarBadge.setBackground(touchBg(0x1434D399, 16, 0x5534D399, 1));
+            mRadarBadge.setTextColor(COLOR_OK);
+            updateRadarLimitSign(0, false);
+            setRadarDominant(false);
         } else {
-            mRadarInfoCard.setBackground(roundedBg(0x22EF4444, 14, 0x44F87171, 1));
-            mRadarInfoBadge.setText("🚨 RADARES • RADARBOT");
-            mRadarInfoBadge.setTextColor(0xFFFCA5A5);
-            mRadarInfoTitle.setText("RadarBot em espera");
+            mRadarInfoCard.setBackground(touchBg(0x14FFFFFF, 14, 0x33FFFFFF, 1));
+            mRadarInfoBadge.setText("ALERTA DE RADAR");
+            mRadarInfoBadge.setTextColor(COLOR_TEXT_DIM);
+            mRadarInfoTitle.setText("Sem alerta no momento");
             mRadarInfoDetail.setText("Toque aqui para abrir alertas de radar");
             boolean hasRadar = isInstalled(PKG_RADAR_FREE) || isInstalled(PKG_RADAR_PRO);
-            mRadarBadge.setText(hasRadar ? "🚨 RadarBot" : "🚨 Sem Radar");
-            mRadarBadge.setBackground(roundedBg(0x33EF4444, 16, 0x55FCA5A5, 1));
-            mRadarBadge.setTextColor(0xFFFCA5A5);
+            mRadarBadge.setText(hasRadar ? "Radar" : "Sem radar");
+            setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_TEXT_DIM);
+            mRadarBadge.setBackground(touchBg(0x14FFFFFF, 16, 0x33FFFFFF, 1));
+            mRadarBadge.setTextColor(COLOR_TEXT);
+            updateRadarLimitSign(0, false);
+            setRadarDominant(false);
+        }
+    }
+
+    /** Placa de limite do radar especifico; sem limite no alerta, nao inventa. */
+    private void updateRadarLimitSign(int limitKmh, boolean dominant) {
+        if (mRadarLimitSign == null) return;
+        if (limitKmh > 0) {
+            mRadarLimitSign.setText(limitKmh + "\nkm/h");
+            mRadarLimitSign.setContentDescription("Limite de velocidade do radar: " + limitKmh + " km/h");
+            int size = dp(dominant ? 92 : 76);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) mRadarLimitSign.getLayoutParams();
+            lp.width = size;
+            lp.height = size;
+            mRadarLimitSign.setLayoutParams(lp);
+            mRadarLimitSign.setTextSize(TypedValue.COMPLEX_UNIT_SP, dominant ? 30 : 26);
+            mRadarLimitSign.setVisibility(View.VISIBLE);
+        } else {
+            mRadarLimitSign.setVisibility(View.GONE);
+        }
+    }
+
+    /**
+     * Alerta de radar dominante: a coluna de navegacao cresce (45 -> 52), o titulo
+     * do radar vira o maior texto da home e a midia compacta (capa menor) SEM
+     * esconder a letra sincronizada, que permanece sempre visivel.
+     */
+    private void setRadarDominant(boolean dominant) {
+        LinearLayout.LayoutParams navLp = (LinearLayout.LayoutParams) mNavCard.getLayoutParams();
+        LinearLayout.LayoutParams mediaLp = (LinearLayout.LayoutParams) mMediaCard.getLayoutParams();
+        navLp.weight = dominant ? 52f : 45f;
+        mediaLp.weight = dominant ? 48f : 55f;
+        mNavCard.setLayoutParams(navLp);
+        mMediaCard.setLayoutParams(mediaLp);
+
+        mRadarInfoBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, dominant ? 15 : 12);
+        mRadarInfoTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, dominant ? 32 : 20);
+        mRadarInfoDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, dominant ? 17 : 15);
+        mRadarInfoCard.setPadding(dp(14), dp(dominant ? 16 : 10), dp(14), dp(dominant ? 16 : 10));
+        mSpeedValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, dominant ? 44 : 68);
+
+        if (mArtFrame != null && mArtFrame.getTag() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams artLp = (LinearLayout.LayoutParams) mArtFrame.getTag();
+            int artSize = dp(dominant ? 60 : 84);
+            artLp.width = artSize;
+            artLp.height = artSize;
+            mArtFrame.setLayoutParams(artLp);
         }
     }
 
@@ -1682,9 +1842,10 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.setPadding(dp(8), dp(10), dp(8), dp(8));
             boolean isPinned = app.packageName.equals(mCustomPkg);
-            cell.setBackground(roundedBg(
-                    isPinned ? 0x26F59E0B : 0x12FFFFFF, 14,
-                    isPinned ? 0x88FBBF24 : 0x1AFFFFFF, 1));
+            cell.setBackground(touchBg(
+                    isPinned ? 0x330284C7 : 0x12FFFFFF, 14,
+                    isPinned ? 0xAA38BDF8 : 0x1AFFFFFF, 1));
+            makeTouchable(cell, "Abrir " + app.label);
 
             ImageView iv = new ImageView(this);
             iv.setImageDrawable(app.icon);
@@ -1693,7 +1854,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             TextView tv = new TextView(this);
             tv.setText(app.label);
             tv.setTextColor(Color.WHITE);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(Gravity.CENTER);
@@ -1702,13 +1863,17 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             TextView pinBtn = new TextView(this);
-            pinBtn.setText(isPinned ? "★ Fixado" : "Fixar ★");
-            pinBtn.setTextColor(isPinned ? 0xFF000000 : 0xFFFDE68A);
-            pinBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            pinBtn.setText(isPinned ? "Fixado" : "Fixar");
+            pinBtn.setTextColor(isPinned ? Color.WHITE : COLOR_ACCENT);
+            pinBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             pinBtn.setTypeface(Typeface.DEFAULT_BOLD);
             pinBtn.setGravity(Gravity.CENTER);
-            pinBtn.setPadding(dp(6), dp(3), dp(6), dp(3));
-            pinBtn.setBackground(roundedBg(isPinned ? 0xFFFBBF24 : 0x26F59E0B, 8, 0, 0));
+            pinBtn.setMinHeight(dp(48));
+            pinBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+            pinBtn.setBackground(touchBg(isPinned ? COLOR_ACCENT_DARK : 0x14FFFFFF, 10,
+                    isPinned ? 0xAA38BDF8 : 0x3338BDF8, 1));
+            setPillIcon(pinBtn, R.drawable.ic_star, isPinned ? Color.WHITE : COLOR_ACCENT);
+            makeTouchable(pinBtn, (isPinned ? "Fixado na dock: " : "Fixar na dock: ") + app.label);
             pinBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1721,7 +1886,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                     mDockCustomLabelView.setText(mCustomLabel);
                     renderAppDrawer();
                     Toast.makeText(MainActivity.this,
-                            "★ " + app.label + " fixado no atalho lateral!", Toast.LENGTH_SHORT).show();
+                            app.label + " fixado no atalho lateral!", Toast.LENGTH_SHORT).show();
                 }
             });
             cell.addView(pinBtn, new LinearLayout.LayoutParams(

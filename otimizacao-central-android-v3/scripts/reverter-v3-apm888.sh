@@ -76,4 +76,11 @@ echo "Restaurando Launcher original (com.android.launcher3) e ajustes de fábric
 "${ADB_CMD[@]}" shell settings put secure accessibility_enabled 1
 "${ADB_CMD[@]}" shell bmgr enable true >/dev/null 2>&1 || true
 
+# Desfaz o ADB Wi-Fi sempre ligado (limpa a propriedade persistente).
+# Por ultimo: reiniciar o adbd derruba a conexao atual.
+echo "Removendo ADB Wi-Fi fixo (persist.adb.tcp.port)..."
+"${ADB_CMD[@]}" shell setprop persist.adb.tcp.port "" >/dev/null 2>&1 || true
+"${ADB_CMD[@]}" shell setprop service.adb.tcp.port -1 >/dev/null 2>&1 || true
+"${ADB_CMD[@]}" shell 'stop adbd; start adbd' >/dev/null 2>&1 || true
+
 echo "Reversão concluída! Reinicie a box."

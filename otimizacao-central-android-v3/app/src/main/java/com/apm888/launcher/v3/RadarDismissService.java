@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.Display;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -30,7 +31,10 @@ public class RadarDismissService extends AccessibilityService {
     private static final String PKG_RADAR = "com.vialsoft.radarbot_free";
     private static final String PKG_WAZE = "com.waze";
     private static final String PKG_MAPS = "com.google.android.apps.maps";
-    private static final long COOLDOWN_MS = 3500L;
+    private static final String TAG = "RadarDismiss";
+    private static final long COOLDOWN_MS = 600L;
+    private static final long RECHECK_INTERVAL_MS = 700L;
+    private static final int MAX_RECHECKS = 40; // ~28s de vigilancia apos abrir o RadarBot
     private static final long NAV_SCAN_INTERVAL_MS = 1800L;
     private static final int MAX_DEPTH = 40;
 
@@ -41,6 +45,11 @@ public class RadarDismissService extends AccessibilityService {
     private long mLastNavScanMs = 0L;
     private boolean mOnPaywall = false;
     private boolean mContentRetryScheduled = false;
+    private int mRechecksLeft = 0;
+    private int mCleanScans = 0;
+    private int mEmptyScans = 0;
+    private boolean mRadarMainSeen = false;
+    private long mRadarWatchUntilMs = 0L;
 
     private final Runnable mPaywallBackRunnable = new Runnable() {
         @Override
@@ -58,6 +67,29 @@ public class RadarDismissService extends AccessibilityService {
             inspectRadarContentAndDismiss(true);
         }
     };
+
+    private final Runnable mRecheckRunnable = new Runnable() {
+        @Override
+        public void run() {
+            mContentRetryScheduled = false;
+            if (mRechecksLeft <= 0) return;
+            mRechecksLeft--;
+            inspectRadarContentAndDismiss(true);
+            if (mRechecksLeft > 0 && (mOnPaywall
+                    || SystemClock.elapsedRealtime() < mRadarWatchUntilMs)) {
+                mContentRetryScheduled = true;
+                mHandler.postDelayed(mRecheckRunnable, RECHECK_INTERVAL_MS);
+            }
+        }
+    };
+
+    private void startRecheckLoop() {
+        if (mRechecksLeft <= 0) mRechecksLeft = MAX_RECHECKS;
+        if (!mContentRetryScheduled) {
+            mContentRetryScheduled = true;
+            mHandler.postDelayed(mRecheckRunnable, RECHECK_INTERVAL_MS);
+        }
+    }
 
     public static boolean isConnected() {
         return sInstance != null;
@@ -134,16 +166,28 @@ public class RadarDismissService extends AccessibilityService {
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             String cls = safeLower(event.getClassName());
+            Log.i(TAG, "Radar window-state class=" + cls + " text=" + event.getText());
+            if (cls.contains("splash") || cls.contains("mainactivity")) {
+                // O paywall Compose (RevenueCat) abre segundos depois, sem evento
+                // de janela e sem textos de acessibilidade: vigia por ~25s.
+                mRadarWatchUntilMs = SystemClock.elapsedRealtime() + 25000L;
+                if (cls.contains("mainactivity")) mRadarMainSeen = true;
+                startRecheckLoop();
+            }
             if (isPaywallClassName(cls)) {
                 mOnPaywall = true;
                 schedulePaywallBackDismiss();
                 return;
             }
             if (cls.endsWith(".mainactivity") || cls.contains("radarbot.mainactivity")) {
-                mOnPaywall = false;
-                cancelRadarPending();
-                MediaBridgeService.pushExternalRadarAlert(
-                        true, false, "RadarBot ativo", "Monitorando radares ao vivo");
+                // Nao cancela de imediato: o paywall/dialogo promocional pode abrir
+                // por cima da MainActivity logo em seguida. Verifica o conteudo;
+                // inspect limpa mOnPaywall se nao houver oferta na tela.
+                inspectRadarContentAndDismiss(false);
+                if (!mOnPaywall) {
+                    MediaBridgeService.pushExternalRadarAlert(
+                            true, false, "Monitorando radares", "Alertas de radar ao vivo");
+                }
                 return;
             }
         }
@@ -164,9 +208,11 @@ public class RadarDismissService extends AccessibilityService {
     private void schedulePaywallBackDismiss() {
         cancelRadarPending();
         // 3 tentativas escalonadas: assim que MainActivity assumir o foco, mOnPaywall vira false e cancela as demais!
-        mHandler.postDelayed(mPaywallBackRunnable, 700L);
-        mHandler.postDelayed(mPaywallBackRunnable, 1900L);
-        mHandler.postDelayed(mPaywallBackRunnable, 3400L);
+        Log.i(TAG, "Paywall detectado pela classe da janela; dispensando");
+        mHandler.postDelayed(mPaywallBackRunnable, 250L);
+        mHandler.postDelayed(mPaywallBackRunnable, 900L);
+        mHandler.postDelayed(mPaywallBackRunnable, 1800L);
+        startRecheckLoop();
     }
 
     private void inspectRadarContentAndDismiss(boolean allowBackFallback) {
@@ -175,29 +221,89 @@ public class RadarDismissService extends AccessibilityService {
 
         AccessibilityNodeInfo root = findWindowRootForPackage(PKG_RADAR);
         if (root == null) return;
+        String winTitle = radarWindowTitleLower();
+        if (winTitle.contains("paywall") || winTitle.contains("gold")
+                || winTitle.contains("oferta") || winTitle.contains("subscription")) {
+            Log.i(TAG, "Paywall pelo titulo da janela: " + winTitle);
+            mOnPaywall = true;
+            mCleanScans = 0;
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            mLastPaywallActionMs = now;
+            startRecheckLoop();
+            safeRecycle(root);
+            return;
+        }
 
         ScanResult scan = new ScanResult();
         try {
             traverse(root, 0, scan);
+            // Assinatura do paywall Compose: janela do RadarBot ativa com a
+            // arvore de acessibilidade vazia (0 textos), apos a MainActivity.
+            // A tela normal (mapa/alertas) sempre expoe nos e textos.
+            if (!scan.isSubscriptionOffer && mRadarMainSeen
+                    && scan.nodeCount <= 2 && scan.textCount == 0
+                    && isRadarWindowActive()) {
+                if (++mEmptyScans >= 2) {
+                    Log.i(TAG, "Paywall Compose detectado (arvore vazia); Voltar");
+                    mOnPaywall = true;
+                    mCleanScans = 0;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    mLastPaywallActionMs = now;
+                    mEmptyScans = 0;
+                    startRecheckLoop();
+                }
+                return;
+            }
+            mEmptyScans = 0;
             if (!scan.isSubscriptionOffer) {
+                // Exige 3 varreduras limpas seguidas: o conteudo do paywall pode
+                // demorar a popular e uma varredura limpa isolada nao prova sumico.
+                if (mOnPaywall && ++mCleanScans < 3) {
+                    startRecheckLoop();
+                    return;
+                }
+                if (mOnPaywall) {
+                    Log.i(TAG, "Oferta nao esta mais na tela; encerrando vigilancia");
+                }
+                mOnPaywall = false;
+                mCleanScans = 0;
+                if (SystemClock.elapsedRealtime() < mRadarWatchUntilMs) {
+                    // Ainda na janela de vigilancia pos-abertura: mantem o loop,
+                    // o paywall pode surgir segundos depois da MainActivity.
+                    startRecheckLoop();
+                    return;
+                }
+                mRechecksLeft = 0;
                 if (mContentRetryScheduled) {
                     mHandler.removeCallbacks(mDelayedContentCheck);
+                    mHandler.removeCallbacks(mRecheckRunnable);
                     mContentRetryScheduled = false;
                 }
                 if (scan.radarAlertTitle != null) {
+                    String detail = scan.radarAlertDetail != null
+                            ? scan.radarAlertDetail : "Reduza a velocidade";
+                    // Anexa o limite capturado p/ o card exibir a placa do radar.
+                    if (scan.radarLimitText != null
+                            && !detail.toLowerCase(Locale.ROOT).contains("km/h")) {
+                        String lim = scan.radarLimitText.trim();
+                        if (!lim.toLowerCase(Locale.ROOT).contains("km/h")) lim = lim + " km/h";
+                        detail = detail + " • Limite " + lim;
+                    }
                     MediaBridgeService.pushExternalRadarAlert(
-                            true, true, scan.radarAlertTitle,
-                            scan.radarAlertDetail != null ? scan.radarAlertDetail : "Reduza a velocidade");
+                            true, true, scan.radarAlertTitle, detail);
                 }
                 return;
             }
 
+            mOnPaywall = true;
+            mCleanScans = 0;
+            Log.i(TAG, "Oferta Gold detectada no conteudo; dispensando");
+            startRecheckLoop();
             if (scan.dismissNode != null) {
                 boolean clicked = clickNodeOrParent(scan.dismissNode);
                 if (clicked) {
                     mLastPaywallActionMs = now;
-                    cancelRadarPending();
-                    return;
+                    return; // rechecagem confirma se a oferta sumiu
                 }
             }
 
@@ -206,7 +312,7 @@ public class RadarDismissService extends AccessibilityService {
                 mLastPaywallActionMs = now;
             } else if (!mContentRetryScheduled) {
                 mContentRetryScheduled = true;
-                mHandler.postDelayed(mDelayedContentCheck, 900L);
+                mHandler.postDelayed(mDelayedContentCheck, 500L);
             }
         } catch (Throwable ignored) {
         } finally {
@@ -215,6 +321,47 @@ public class RadarDismissService extends AccessibilityService {
             }
             safeRecycle(root);
         }
+    }
+
+    private boolean isRadarWindowActive() {
+        if (Build.VERSION.SDK_INT >= 21) {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null || !w.isActive()) continue;
+                    AccessibilityNodeInfo r = w.getRoot();
+                    if (r != null) {
+                        CharSequence p = r.getPackageName();
+                        boolean match = p != null && PKG_RADAR.equals(p.toString());
+                        safeRecycle(r);
+                        if (match) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private String radarWindowTitleLower() {
+        StringBuilder sb = new StringBuilder();
+        if (Build.VERSION.SDK_INT >= 21) {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null) continue;
+                    AccessibilityNodeInfo r = w.getRoot();
+                    if (r != null) {
+                        CharSequence p = r.getPackageName();
+                        if (p != null && PKG_RADAR.equals(p.toString())) {
+                            CharSequence t = w.getTitle();
+                            if (t != null) sb.append(t).append(' ');
+                        }
+                        safeRecycle(r);
+                    }
+                }
+            }
+        }
+        return sb.toString().toLowerCase(Locale.ROOT);
     }
 
     private AccessibilityNodeInfo findWindowRootForPackage(String targetPkg) {
@@ -475,6 +622,8 @@ public class RadarDismissService extends AccessibilityService {
 
     private void cancelRadarPending() {
         mHandler.removeCallbacks(mPaywallBackRunnable);
+        mHandler.removeCallbacks(mRecheckRunnable);
+        mRechecksLeft = 0;
         if (mContentRetryScheduled) {
             mHandler.removeCallbacks(mDelayedContentCheck);
             mContentRetryScheduled = false;
@@ -483,42 +632,54 @@ public class RadarDismissService extends AccessibilityService {
 
     private static final class ScanResult {
         boolean isSubscriptionOffer = false;
+        boolean goldSignal = false;
+        boolean offerSignal = false;
+        boolean planSignal = false;
+        boolean strongSignal = false;
+        int nodeCount = 0;
+        int textCount = 0;
         AccessibilityNodeInfo dismissNode = null;
         String radarAlertTitle = null;
         String radarAlertDetail = null;
+        String radarLimitText = null;
     }
 
     private void traverse(AccessibilityNodeInfo node, int depth, ScanResult out) {
         if (node == null || depth > MAX_DEPTH) return;
 
+        out.nodeCount++;
         String rawText = node.getText() != null ? node.getText().toString().trim() : "";
+        if (!rawText.isEmpty()) out.textCount++;
         String text = rawText.toLowerCase(Locale.ROOT);
         String desc = safeLower(node.getContentDescription());
         String viewId = safeLower(node.getViewIdResourceName());
         String combined = text + " " + desc;
 
-        // Detecta sinais claros de tela de oferta/assinatura (GOLD / Premium / Assinar / Trial)
-        if (!out.isSubscriptionOffer) {
-            if (combined.contains("ativar radarbot gold")
-                    || combined.contains("radarbot gold")
-                    || combined.contains("plano anual")
-                    || combined.contains("plano mensal")
-                    || combined.contains("cancele a qualquer momento")
-                    || combined.contains("assinatura")
-                    || combined.contains("assine")
-                    || combined.contains("assinar")
-                    || combined.contains("teste gr")
-                    || combined.contains("free trial")
-                    || combined.contains("subscribe")
-                    || combined.contains("poupe ")
-                    || combined.contains("roadpro")
-                    || viewId.contains("paywall")
-                    || viewId.contains("subscription")
-                    || viewId.contains("gold_offer")
-                    || viewId.contains("premium_offer")) {
-                out.isSubscriptionOffer = true;
-            }
+        // Sinais combinados de oferta Gold/assinatura (evita falso positivo na
+        // tela normal de radares: exige Gold + oferta/plano/ativar, ou sinal forte)
+        if (combined.contains("gold")) out.goldSignal = true;
+        if (combined.contains("oferta") || combined.contains("ativar")
+                || combined.contains("assine") || combined.contains("assinar")
+                || combined.contains("assinatura") || combined.contains("subscribe")
+                || combined.contains("teste gr") || combined.contains("free trial")) {
+            out.offerSignal = true;
         }
+        if (combined.contains("plano mensal") || combined.contains("plano anual")
+                || combined.contains("cancele a qualquer momento")
+                || combined.contains("poupe ") || combined.contains("roadpro")) {
+            out.planSignal = true;
+        }
+        if (combined.contains("ativar radarbot gold")
+                || combined.contains("ver a oferta")
+                || combined.contains("não receba uma multa")
+                || combined.contains("nao receba uma multa")
+                || viewId.contains("paywall") || viewId.contains("subscription")
+                || viewId.contains("gold_offer") || viewId.contains("premium_offer")) {
+            out.strongSignal = true;
+        }
+        out.isSubscriptionOffer = out.strongSignal
+                || (out.goldSignal && (out.offerSignal || out.planSignal))
+                || (out.planSignal && out.offerSignal);
 
         // Captura alertas de radar reais na tela/overlay flutuante do RadarBot
         if (!out.isSubscriptionOffer && rawText.length() > 1 && rawText.length() <= 64) {
@@ -534,6 +695,14 @@ public class RadarDismissService extends AccessibilityService {
                     || text.matches(".*\\b[2-9][0]\\s*km/h\\b.*")
                     || text.matches(".*\\b1[0-2]0\\s*km/h\\b.*"))) {
                 out.radarAlertDetail = rawText;
+            }
+            // Limite do radar: texto "60 km/h" ou numero isolado da placa
+            // circular do overlay (20-120, multiplo de 10).
+            if (out.radarLimitText == null
+                    && (text.matches(".*\\b[2-9][0]\\s*km/h\\b.*")
+                    || text.matches(".*\\b1[0-2]0\\s*km/h\\b.*")
+                    || rawText.matches("[2-9]0|1[0-2]0"))) {
+                out.radarLimitText = rawText;
             }
         }
 
@@ -569,7 +738,8 @@ public class RadarDismissService extends AccessibilityService {
         }
         if (viewId.contains("close") || viewId.contains("dismiss")
                 || viewId.contains("btn_skip") || viewId.contains("iv_close")
-                || viewId.contains("img_close") || viewId.contains("close_button")) {
+                || viewId.contains("img_close") || viewId.contains("close_button")
+                || viewId.contains("dialog_close")) {
             return true;
         }
         return false;
