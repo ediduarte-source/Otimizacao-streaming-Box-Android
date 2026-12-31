@@ -49,6 +49,25 @@ public class DockOverlayService extends Service {
 
     public static final String ACTION_SHOW = "com.apm888.launcher.v3.OVERLAY_SHOW";
     public static final String ACTION_HIDE = "com.apm888.launcher.v3.OVERLAY_HIDE";
+    public static final String ACTION_KEYBOARD = "com.apm888.launcher.v3.OVERLAY_KEYBOARD";
+    public static final String EXTRA_KEYBOARD_VISIBLE = "keyboard_visible";
+    private static volatile boolean sKeyboardVisible = false;
+
+    /** Teclado (IME) abre em largura total: o dock cobriria a 1a coluna de teclas.
+     *  Enquanto o teclado estiver visivel, o dock some e volta ao fechar. */
+    public static void setKeyboardVisible(Context ctx, boolean visible) {
+        setKeyboardVisible(ctx, visible, null);
+    }
+
+    public static void setKeyboardVisible(Context ctx, boolean visible, String activePkg) {
+        if (ctx == null) return;
+        sKeyboardVisible = visible;
+        Intent i = new Intent(ctx, DockOverlayService.class);
+        i.setAction(ACTION_KEYBOARD);
+        i.putExtra(EXTRA_KEYBOARD_VISIBLE, visible);
+        if (activePkg != null) i.putExtra(EXTRA_ACTIVE_PKG, activePkg);
+        try { ctx.startService(i); } catch (Throwable ignored) {}
+    }
     public static final String EXTRA_FORCE_HIDE = "force_hide";
 
     private static volatile boolean sInFullscreenMode = false;
@@ -361,6 +380,24 @@ public class DockOverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_KEYBOARD.equals(action)) {
+            sKeyboardVisible = intent.getBooleanExtra(EXTRA_KEYBOARD_VISIBLE, false);
+            String ap = intent.getStringExtra(EXTRA_ACTIVE_PKG);
+            if (ap != null && !ap.isEmpty() && !PKG_HOME.equals(ap)) mActivePkg = ap;
+            // Apos update do APK o servico morre e o overlay some: reanexa aqui
+            // (dock ja nasce oculto se o teclado estiver aberto).
+            if (!mAttached && !sInFullscreenMode && !PKG_HOME.equals(mActivePkg)) {
+                attachOverlaysIfNeeded();
+                updateHighlightsAndTheme();
+                updateTopBarInfo();
+                mHandler.removeCallbacks(mTick);
+                mHandler.post(mTick);
+            }
+            if (mDockView != null) {
+                mDockView.setVisibility(sKeyboardVisible ? View.GONE : View.VISIBLE);
+            }
+            return START_NOT_STICKY;
+        }
         if (ACTION_SHOW.equals(action)) {
             sInFullscreenMode = false;
             detachFullscreenPill();
@@ -482,6 +519,7 @@ public class DockOverlayService extends Service {
         topParams.y = 0;
 
         try {
+            mDockView.setVisibility(sKeyboardVisible ? View.GONE : View.VISIBLE);
             mWindowManager.addView(mDockView, dockParams);
             mWindowManager.addView(mTopBarView, topParams);
             mAttached = true;

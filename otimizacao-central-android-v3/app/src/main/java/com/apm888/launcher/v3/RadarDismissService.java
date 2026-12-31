@@ -49,6 +49,32 @@ public class RadarDismissService extends AccessibilityService {
     private int mCleanScans = 0;
     private int mEmptyScans = 0;
     private boolean mRadarMainSeen = false;
+    private boolean mImeVisible = false;
+    private final Runnable mImeWatch = new Runnable() {
+        @Override public void run() {
+            boolean visible = false;
+            String focusedPkg = null;
+            try {
+                List<AccessibilityWindowInfo> ws = getWindows();
+                if (ws != null) for (AccessibilityWindowInfo w : ws) {
+                    if (w == null) continue;
+                    if (w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) visible = true;
+                    if (w.isFocused() && w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        AccessibilityNodeInfo root = w.getRoot();
+                        if (root != null && root.getPackageName() != null) {
+                            focusedPkg = root.getPackageName().toString();
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+            if (visible != mImeVisible) {
+                mImeVisible = visible;
+                Log.i(TAG, "Teclado " + (visible ? "aberto: dock oculto" : "fechado: dock de volta"));
+                DockOverlayService.setKeyboardVisible(RadarDismissService.this, visible, focusedPkg);
+            }
+            mHandler.postDelayed(this, 700L);
+        }
+    };
     private long mRadarWatchUntilMs = 0L;
 
     private final Runnable mPaywallBackRunnable = new Runnable() {
@@ -125,11 +151,15 @@ public class RadarDismissService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         sInstance = this;
+        mHandler.removeCallbacks(mImeWatch);
+        mHandler.post(mImeWatch);
     }
 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         if (sInstance == this) sInstance = null;
+        mHandler.removeCallbacks(mImeWatch);
+        DockOverlayService.setKeyboardVisible(this, false);
         cancelRadarPending();
         return super.onUnbind(intent);
     }
