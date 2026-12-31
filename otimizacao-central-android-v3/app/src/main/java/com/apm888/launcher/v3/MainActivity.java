@@ -482,21 +482,21 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             }
         });
 
-        addDockButton(R.drawable.ic_navigation, "Waze", false, new View.OnClickListener() {
+        addDockButton(R.drawable.ic_navigation, PKG_WAZE, PKG_MAPS, "Waze", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchPackageWithFallback(PKG_WAZE, PKG_MAPS, "Waze");
             }
         });
 
-        addDockButton(R.drawable.ic_music, "Music", false, new View.OnClickListener() {
+        addDockButton(R.drawable.ic_music, PKG_APPLE_MUSIC, null, "Music", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchPackageWithFallback(PKG_APPLE_MUSIC, mActiveMediaPkg, "Apple Music");
             }
         });
 
-        addDockButton(R.drawable.ic_play, "YT Prem", false, new View.OnClickListener() {
+        addDockButton(R.drawable.ic_play, PKG_YOUTUBE, null, "YT Prem", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchPackageWithFallback(PKG_YOUTUBE, null, "YouTube");
@@ -625,10 +625,25 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
     private LinearLayout addDockButton(int iconRes, String label, boolean active,
                                        View.OnClickListener listener) {
+        return addDockButton(iconRes, null, null, label, active, listener);
+    }
+
+    // Fixo da dock com icone real do app (v3.9.1, pedido dele apos ver o
+    // TuneIn no slot): sem filtro de cor; fallback p/ o vetor se nao houver.
+    private LinearLayout addDockButton(int iconRes, String pkg, String fallbackPkg,
+                                       String label, boolean active,
+                                       View.OnClickListener listener) {
         LinearLayout btn = new LinearLayout(this);
         btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER);
         ImageView icon = makeIcon(iconRes, 28, active ? COLOR_ACCENT : COLOR_TEXT);
+        android.graphics.drawable.Drawable real = LastAppSlot.icon(this, pkg);
+        if (real == null) real = LastAppSlot.icon(this, fallbackPkg);
+        if (real != null) {
+            icon.setImageDrawable(real);
+            icon.setColorFilter(null);
+            icon.setTag("real");
+        }
         btn.addView(icon);
         TextView tv = new TextView(this);
         tv.setText(label);
@@ -656,7 +671,9 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                 : touchBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
         View[] parts = (View[]) btn.getTag();
         if (parts != null) {
-            ((ImageView) parts[0]).setColorFilter(active ? COLOR_ACCENT : COLOR_TEXT);
+            if (!"real".equals(parts[0].getTag())) {
+                ((ImageView) parts[0]).setColorFilter(active ? COLOR_ACCENT : COLOR_TEXT);
+            }
             ((TextView) parts[1]).setTextColor(active ? COLOR_ACCENT : COLOR_TEXT);
         }
     }

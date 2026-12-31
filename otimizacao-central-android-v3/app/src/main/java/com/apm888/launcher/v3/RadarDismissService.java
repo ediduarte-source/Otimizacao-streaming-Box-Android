@@ -58,6 +58,7 @@ public class RadarDismissService extends AccessibilityService {
     private int mMismatchScans = 0;
     private int mEnforceAttempts = 0;
     private long mLastEnforceAttemptMs = 0L;
+    private int mEnforceCycles = 0; // v3.9.1: nao desistir p/ sempre
     private final Runnable mImeWatch = new Runnable() {
         @Override public void run() {
             boolean visible = false;
@@ -107,6 +108,7 @@ public class RadarDismissService extends AccessibilityService {
                     mMismatchPkg = null;
                     mMismatchScans = 0;
                     mEnforceAttempts = 0;
+                    mEnforceCycles = 0;
                 } else if (!DockOverlayService.isOverlayAttached()) {
                     // Overlay morreu (ex.: update do APK): reanexa primeiro;
                     // nas proximas varreduras o reemolduramento acontece.
@@ -140,11 +142,22 @@ public class RadarDismissService extends AccessibilityService {
                                         RadarDismissService.this, pkgToFrame);
                             }
                         });
+                    } else if (mEnforceAttempts >= 2 && mEnforceCycles < 3
+                            && nowMs - mLastEnforceAttemptMs > 45000L) {
+                        // v3.9.1: TuneIn 31/12 ficou fullscreen apos as 2
+                        // tentativas e nunca mais corrigiu. Novo ciclo apos
+                        // 45s, no maximo 3, sem loop apertado dirigindo.
+                        mEnforceCycles++;
+                        mEnforceAttempts = 0;
+                        mMismatchScans = 0;
+                        Log.i(TAG, "Reemoldurando " + focusedPkg
+                                + " (novo ciclo " + mEnforceCycles + ")");
                     }
                 } else {
                     mMismatchPkg = focusedPkg;
                     mMismatchScans = 1;
                     mEnforceAttempts = 0;
+                    mEnforceCycles = 0;
                 }
             }
             mHandler.postDelayed(this, 700L);

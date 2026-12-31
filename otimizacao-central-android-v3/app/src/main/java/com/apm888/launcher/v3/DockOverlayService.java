@@ -814,21 +814,21 @@ public class DockOverlayService extends Service {
                 openHome(false);
             }
         });
-        mBtnWaze = makeDockBtn(R.drawable.ic_navigation, "Waze", new View.OnClickListener() {
+        mBtnWaze = makeDockBtn(R.drawable.ic_navigation, PKG_WAZE, PKG_MAPS, "Waze", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchAppInFrame(DockOverlayService.this, PKG_WAZE, PKG_MAPS, "Waze",
                         mCustomPkg, mCustomLabel, mNightMode);
             }
         });
-        mBtnMusic = makeDockBtn(R.drawable.ic_music, "Music", new View.OnClickListener() {
+        mBtnMusic = makeDockBtn(R.drawable.ic_music, PKG_APPLE_MUSIC, null, "Music", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchAppInFrame(DockOverlayService.this, PKG_APPLE_MUSIC, null, "Apple Music",
                         mCustomPkg, mCustomLabel, mNightMode);
             }
         });
-        mBtnYoutube = makeDockBtn(R.drawable.ic_video, "YT Prem", new View.OnClickListener() {
+        mBtnYoutube = makeDockBtn(R.drawable.ic_video, PKG_YOUTUBE, null, "YT Prem", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 launchAppInFrame(DockOverlayService.this, PKG_YOUTUBE, null, "YouTube",
@@ -889,10 +889,23 @@ public class DockOverlayService extends Service {
     }
 
     private LinearLayout makeDockBtn(int iconRes, String label, View.OnClickListener listener) {
+        return makeDockBtn(iconRes, null, null, label, listener);
+    }
+
+    // Fixo da dock com icone real do app (v3.9.1): sem filtro de cor.
+    private LinearLayout makeDockBtn(int iconRes, String pkg, String fallbackPkg,
+                                     String label, View.OnClickListener listener) {
         LinearLayout btn = new LinearLayout(this);
         btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER);
         ImageView icon = makeIcon(iconRes, 28, COLOR_TEXT);
+        android.graphics.drawable.Drawable real = LastAppSlot.icon(this, pkg);
+        if (real == null) real = LastAppSlot.icon(this, fallbackPkg);
+        if (real != null) {
+            icon.setImageDrawable(real);
+            icon.setColorFilter(null);
+            icon.setTag("real");
+        }
         btn.addView(icon);
         TextView tv = new TextView(this);
         tv.setText(label);
@@ -1047,7 +1060,9 @@ public class DockOverlayService extends Service {
                 : touchBg(0x14FFFFFF, 14, 0x1AFFFFFF, 1));
         View[] parts = (View[]) btn.getTag();
         if (parts != null) {
-            ((ImageView) parts[0]).setColorFilter(active ? COLOR_ACCENT : COLOR_TEXT);
+            if (!"real".equals(parts[0].getTag())) {
+                ((ImageView) parts[0]).setColorFilter(active ? COLOR_ACCENT : COLOR_TEXT);
+            }
             ((TextView) parts[1]).setTextColor(active ? COLOR_ACCENT : COLOR_TEXT);
         }
     }
