@@ -801,7 +801,7 @@ public class DockOverlayService extends Service {
         setPillIcon(mNetBadge, R.drawable.ic_signal, COLOR_OK);
         mTopBarView.addView(mNetBadge);
 
-        mRadarBadge = makePill("RadarBot", 0x14FFFFFF, COLOR_TEXT);
+        mRadarBadge = makePill("Radar", 0x14FFFFFF, COLOR_TEXT);
         setPillIcon(mRadarBadge, R.drawable.ic_warning, COLOR_TEXT_DIM);
         makeTouchable(mRadarBadge, "Abrir RadarBot");
         mRadarBadge.setOnClickListener(new View.OnClickListener() {
