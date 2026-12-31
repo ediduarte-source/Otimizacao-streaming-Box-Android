@@ -51,6 +51,25 @@ public class DockOverlayService extends Service {
     public static final String ACTION_SHOW = "com.apm888.launcher.v3.OVERLAY_SHOW";
     public static final String ACTION_HIDE = "com.apm888.launcher.v3.OVERLAY_HIDE";
     public static final String ACTION_KEYBOARD = "com.apm888.launcher.v3.OVERLAY_KEYBOARD";
+    public static final String ACTION_LAST_APP = "com.apm888.launcher.v3.OVERLAY_LAST_APP";
+
+    /**
+     * Slot "ultimo app" da dock (v3.9.0): chamado pelo servico de
+     * acessibilidade a cada varredura de janela em foco. Se o app em foco
+     * nao e fixo da barra e mudou o slot, atualiza a dock na tela.
+     */
+    public static void noteForegroundApp(Context ctx, String pkg) {
+        if (ctx == null || pkg == null) return;
+        if (!LastAppSlot.noteForegroundApp(ctx, pkg)) return;
+        sCustomPkgStatic = LastAppSlot.currentPkg(ctx);
+        sCustomLabelStatic = LastAppSlot.currentLabel(ctx);
+        Log.i("DockOverlay", "Slot ultimo app -> " + sCustomPkgStatic);
+        if (!sOverlayAttached) return;
+        Intent i = new Intent(ctx, DockOverlayService.class);
+        i.setAction(ACTION_LAST_APP);
+        i.putExtra(EXTRA_ACTIVE_PKG, pkg);
+        try { ctx.startService(i); } catch (Throwable ignored) {}
+    }
     public static final String EXTRA_KEYBOARD_VISIBLE = "keyboard_visible";
     private static volatile boolean sKeyboardVisible = false;
 
@@ -182,6 +201,8 @@ public class DockOverlayService extends Service {
     private LinearLayout mBtnMusic;
     private LinearLayout mBtnYoutube;
     private LinearLayout mBtnCustomWrap;
+    private ImageView mBtnCustomIcon;
+    private String mCustomIconPkg = null;
     private TextView mBtnCustomLabel;
     private LinearLayout mBtnApps;
 
@@ -192,8 +213,9 @@ public class DockOverlayService extends Service {
     private TextView mThemeBtn;
 
     private String mActivePkg = PKG_HOME;
-    private String mCustomPkg = PKG_RADAR_FREE;
-    private String mCustomLabel = "RadarBot";
+    // Slot "ultimo app" (v3.9.0); padrao inicial YouTube Music.
+    private String mCustomPkg = LastAppSlot.PKG_YT_MUSIC;
+    private String mCustomLabel = "YT Music";
     private boolean mNightMode = true;
     private boolean mInAppsDrawer = false;
 
@@ -463,15 +485,27 @@ public class DockOverlayService extends Service {
             }
             return START_NOT_STICKY;
         }
+        if (ACTION_LAST_APP.equals(action)) {
+            // Slot mudou com a dock na tela: so atualiza icone/rotulo/destaque,
+            // sem reanexar overlay nem mexer no app em foco.
+            String ap = intent.getStringExtra(EXTRA_ACTIVE_PKG);
+            if (ap != null && !ap.isEmpty()) mActivePkg = ap;
+            mCustomPkg = LastAppSlot.currentPkg(this);
+            mCustomLabel = LastAppSlot.currentLabel(this);
+            sCustomPkgStatic = mCustomPkg;
+            sCustomLabelStatic = mCustomLabel;
+            if (mAttached) updateHighlightsAndTheme();
+            return START_NOT_STICKY;
+        }
         if (ACTION_SHOW.equals(action)) {
             sInFullscreenMode = false;
             detachFullscreenPill();
             String ap = intent.getStringExtra(EXTRA_ACTIVE_PKG);
             if (ap != null) mActivePkg = ap;
-            String cp = intent.getStringExtra(EXTRA_CUSTOM_PKG);
-            if (cp != null) mCustomPkg = cp;
-            String cl = intent.getStringExtra(EXTRA_CUSTOM_LABEL);
-            if (cl != null) mCustomLabel = cl;
+            // Fonte da verdade do slot e o historico persistido (ultimo app),
+            // nao o extra de quem lancou (pode estar velho).
+            mCustomPkg = LastAppSlot.currentPkg(this);
+            mCustomLabel = LastAppSlot.currentLabel(this);
             mNightMode = intent.getBooleanExtra(EXTRA_NIGHT_MODE, mNightMode);
             mInAppsDrawer = intent.getBooleanExtra(EXTRA_IN_APPS_DRAWER, false);
             sCustomPkgStatic = mCustomPkg;
@@ -810,7 +844,11 @@ public class DockOverlayService extends Service {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         customLp.setMargins(0, dp(3), 0, dp(3));
 
-        mBtnCustomWrap.addView(makeIcon(R.drawable.ic_star, 26, COLOR_ACCENT));
+        mBtnCustomIcon = new ImageView(this);
+        mBtnCustomIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        mBtnCustomIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(28)));
+        mBtnCustomWrap.addView(mBtnCustomIcon);
+        refreshCustomSlotIcon();
 
         mBtnCustomLabel = new TextView(this);
         mBtnCustomLabel.setText(mCustomLabel);
@@ -825,9 +863,8 @@ public class DockOverlayService extends Service {
         mBtnCustomWrap.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String fallback = isInstalled(DockOverlayService.this, PKG_RADAR_PRO)
-                        ? PKG_RADAR_PRO : PKG_RADAR_FREE;
-                launchAppInFrame(DockOverlayService.this, mCustomPkg, fallback, mCustomLabel,
+                // Abre o ultimo app usado, ja emoldurado na area de conteudo.
+                launchAppInFrame(DockOverlayService.this, mCustomPkg, null, mCustomLabel,
                         mCustomPkg, mCustomLabel, mNightMode);
             }
         });
@@ -836,11 +873,11 @@ public class DockOverlayService extends Service {
             public boolean onLongClick(View v) {
                 openHome(true);
                 Toast.makeText(DockOverlayService.this,
-                        "Toque em Fixar em qualquer app para fixar na dock", Toast.LENGTH_SHORT).show();
+                        "Este atalho mostra o ultimo app usado", Toast.LENGTH_SHORT).show();
                 return true;
             }
         });
-        makeTouchable(mBtnCustomWrap, "Atalho fixado: " + mCustomLabel);
+        makeTouchable(mBtnCustomWrap, "Ultimo app usado: " + mCustomLabel);
         mDockView.addView(mBtnCustomWrap, customLp);
 
         mBtnApps = makeDockBtn(R.drawable.ic_apps, "Apps", new View.OnClickListener() {
@@ -961,6 +998,24 @@ public class DockOverlayService extends Service {
         return tv;
     }
 
+    /** Icone real do app do slot; estrela tingida so se o icone nao carregar. */
+    private void refreshCustomSlotIcon() {
+        if (mBtnCustomIcon == null) return;
+        if (mCustomPkg != null && mCustomPkg.equals(mCustomIconPkg)) return;
+        mCustomIconPkg = mCustomPkg;
+        Drawable icon = LastAppSlot.icon(this, mCustomPkg);
+        if (icon != null) {
+            mBtnCustomIcon.setColorFilter(null);
+            mBtnCustomIcon.setImageDrawable(icon);
+        } else {
+            mBtnCustomIcon.setImageResource(R.drawable.ic_star);
+            mBtnCustomIcon.setColorFilter(COLOR_ACCENT);
+        }
+        if (mBtnCustomWrap != null) {
+            mBtnCustomWrap.setContentDescription("Ultimo app usado: " + mCustomLabel);
+        }
+    }
+
     private void updateHighlightsAndTheme() {
         if (!mAttached) return;
         mDockView.setBackgroundColor(mNightMode ? 0xFF0B1120 : 0xFF0F1D30);
@@ -970,6 +1025,7 @@ public class DockOverlayService extends Service {
         setPillIcon(mThemeBtn, mNightMode ? R.drawable.ic_moon : R.drawable.ic_sun,
                 mNightMode ? COLOR_TEXT : COLOR_WARN);
         mBtnCustomLabel.setText(mCustomLabel);
+        refreshCustomSlotIcon();
 
         styleBtn(mBtnHome, false);
         styleBtn(mBtnWaze, PKG_WAZE.equals(mActivePkg) || PKG_MAPS.equals(mActivePkg));

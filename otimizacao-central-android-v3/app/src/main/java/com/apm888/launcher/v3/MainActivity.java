@@ -137,6 +137,9 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
     private LinearLayout mDockHomeBtn;
     private LinearLayout mDockAppsBtn;
     private TextView mDockCustomLabelView;
+    private ImageView mDockCustomIconView;
+    private LinearLayout mDockCustomWrapView;
+    private String mDockCustomIconPkg = null;
     private LinearLayout mNavCard;
     private LinearLayout mMediaCard;
 
@@ -215,8 +218,9 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
 
         mPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         mNightMode = mPrefs.getBoolean(KEY_NIGHT_MODE, true);
-        mCustomPkg = mPrefs.getString(KEY_CUSTOM_PKG, resolveRadarBotPackage());
-        mCustomLabel = mPrefs.getString(KEY_CUSTOM_LABEL, "RadarBot");
+        // Slot "ultimo app" da dock (v3.9.0); sem historico, YouTube Music.
+        mCustomPkg = LastAppSlot.currentPkg(this);
+        mCustomLabel = LastAppSlot.currentLabel(this);
 
         AdbWifiKeeper.ensureAdbWifi(this);
         buildUi();
@@ -309,6 +313,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         super.onResume();
         hideSystemBars();
         MediaBridgeService.setListener(this);
+        refreshDockCustomSlot();
         updateClockAndSystemInfo();
         updateMediaProgressUi();
         mHandler.removeCallbacks(mSystemTickRunnable);
@@ -503,13 +508,16 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         customWrap.setGravity(Gravity.CENTER);
         customWrap.setPadding(dp(4), dp(6), dp(4), dp(6));
         customWrap.setBackground(touchBg(0x14FFFFFF, 14, 0x3338BDF8, 1));
-        makeTouchable(customWrap, "Atalho fixado: " + mCustomLabel);
+        makeTouchable(customWrap, "Ultimo app usado: " + mCustomLabel);
+        mDockCustomWrapView = customWrap;
         LinearLayout.LayoutParams customLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         customLp.setMargins(0, dp(3), 0, dp(3));
 
-        ImageView customIcon = makeIcon(R.drawable.ic_star, 26, COLOR_ACCENT);
-        customWrap.addView(customIcon);
+        mDockCustomIconView = new ImageView(this);
+        mDockCustomIconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        mDockCustomIconView.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(28)));
+        customWrap.addView(mDockCustomIconView);
 
         mDockCustomLabelView = new TextView(this);
         mDockCustomLabelView.setText(mCustomLabel);
@@ -524,7 +532,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         customWrap.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                launchPackageWithFallback(mCustomPkg, resolveRadarBotPackage(), mCustomLabel);
+                launchPackageWithFallback(mCustomPkg, null, mCustomLabel);
             }
         });
         customWrap.setOnLongClickListener(new View.OnLongClickListener() {
@@ -532,7 +540,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             public boolean onLongClick(View v) {
                 showPanel(true);
                 Toast.makeText(MainActivity.this,
-                        "Toque em Fixar em qualquer app para fixar na dock", Toast.LENGTH_SHORT).show();
+                        "Este atalho mostra o ultimo app usado", Toast.LENGTH_SHORT).show();
                 return true;
             }
         });
@@ -1281,7 +1289,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
         header.setPadding(0, 0, 0, dp(10));
 
         TextView title = new TextView(this);
-        title.setText("TODOS OS APPS  •  Toque em Fixar para por na dock");
+        title.setText("TODOS OS APPS  •  A dock mostra o ultimo app usado");
         title.setTextColor(COLOR_ACCENT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1863,7 +1871,7 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             TextView pinBtn = new TextView(this);
-            pinBtn.setText(isPinned ? "Fixado" : "Fixar");
+            pinBtn.setText(isPinned ? "Na dock" : "Por na dock");
             pinBtn.setTextColor(isPinned ? Color.WHITE : COLOR_ACCENT);
             pinBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             pinBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1873,20 +1881,22 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             pinBtn.setBackground(touchBg(isPinned ? COLOR_ACCENT_DARK : 0x14FFFFFF, 10,
                     isPinned ? 0xAA38BDF8 : 0x3338BDF8, 1));
             setPillIcon(pinBtn, R.drawable.ic_star, isPinned ? Color.WHITE : COLOR_ACCENT);
-            makeTouchable(pinBtn, (isPinned ? "Fixado na dock: " : "Fixar na dock: ") + app.label);
+            makeTouchable(pinBtn, (isPinned ? "Na dock agora: " : "Por na dock: ") + app.label);
             pinBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    mCustomPkg = app.packageName;
-                    mCustomLabel = app.label;
-                    mPrefs.edit()
-                            .putString(KEY_CUSTOM_PKG, mCustomPkg)
-                            .putString(KEY_CUSTOM_LABEL, mCustomLabel)
-                            .apply();
-                    mDockCustomLabelView.setText(mCustomLabel);
+                    if (LastAppSlot.isFixedOrSystem(app.packageName)) {
+                        Toast.makeText(MainActivity.this,
+                                app.label + " ja e fixo na barra", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    // Escolha manual vale ate o proximo app usado (slot segue o uso).
+                    LastAppSlot.setManual(MainActivity.this, app.packageName, app.label);
+                    refreshDockCustomSlot();
                     renderAppDrawer();
                     Toast.makeText(MainActivity.this,
-                            app.label + " fixado no atalho lateral!", Toast.LENGTH_SHORT).show();
+                            app.label + " no atalho lateral (depois segue o ultimo app usado)",
+                            Toast.LENGTH_SHORT).show();
                 }
             });
             cell.addView(pinBtn, new LinearLayout.LayoutParams(
@@ -1919,6 +1929,27 @@ public class MainActivity extends Activity implements MediaBridgeService.Listene
             return true;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /** Slot "ultimo app" da dock da home: icone real + rotulo curto. */
+    private void refreshDockCustomSlot() {
+        mCustomPkg = LastAppSlot.currentPkg(this);
+        mCustomLabel = LastAppSlot.currentLabel(this);
+        if (mDockCustomLabelView != null) mDockCustomLabelView.setText(mCustomLabel);
+        if (mDockCustomWrapView != null) {
+            mDockCustomWrapView.setContentDescription("Ultimo app usado: " + mCustomLabel);
+        }
+        if (mDockCustomIconView != null && !mCustomPkg.equals(mDockCustomIconPkg)) {
+            mDockCustomIconPkg = mCustomPkg;
+            Drawable icon = LastAppSlot.icon(this, mCustomPkg);
+            if (icon != null) {
+                mDockCustomIconView.setColorFilter(null);
+                mDockCustomIconView.setImageDrawable(icon);
+            } else {
+                mDockCustomIconView.setImageResource(R.drawable.ic_star);
+                mDockCustomIconView.setColorFilter(COLOR_ACCENT);
+            }
         }
     }
 

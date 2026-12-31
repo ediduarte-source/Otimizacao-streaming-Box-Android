@@ -81,6 +81,11 @@ public class RadarDismissService extends AccessibilityService {
                     }
                 }
             } catch (Throwable ignored) {}
+            // Slot "ultimo app" da dock (v3.9.0): registra o app em foco;
+            // fixos da barra e sistema sao ignorados dentro do LastAppSlot.
+            if (focusedPkg != null) {
+                DockOverlayService.noteForegroundApp(RadarDismissService.this, focusedPkg);
+            }
             if (visible != mImeVisible) {
                 mImeVisible = visible;
                 Log.i(TAG, "Teclado " + (visible ? "aberto: dock oculto" : "fechado: dock de volta"));
