@@ -29,6 +29,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.util.Log;
 import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -71,6 +72,67 @@ public class DockOverlayService extends Service {
     public static final String EXTRA_FORCE_HIDE = "force_hide";
 
     private static volatile boolean sInFullscreenMode = false;
+
+    // Espelhos estaticos do estado do overlay, p/ o servico de acessibilidade
+    // detectar app em tela cheia atras da dock (ex.: Spotify aberto fora do
+    // launcher ou apos transicao de login) e reemoldurar automaticamente.
+    private static volatile boolean sOverlayAttached = false;
+    private static volatile String sCustomPkgStatic = null;
+    private static volatile String sCustomLabelStatic = null;
+    private static volatile boolean sNightModeStatic = true;
+    private static volatile String sLastEnforcePkg = null;
+    private static volatile long sLastEnforceMs = 0L;
+
+    /**
+     * Se o app em foco esta em tela cheia (left=0) mas a dock/barra estao
+     * visiveis, o conteudo fica cortado atras da dock. Reemoldura o app no
+     * retangulo de conteudo. Retorna true se tentou reemoldurar.
+     */
+    public static boolean isOverlayAttached() {
+        return sOverlayAttached;
+    }
+
+    /** Apos update do APK o overlay morre: reanexa dock/barra sobre o app
+     *  em foco (exceto Home ou tela cheia intencional via botao Full). */
+    public static void ensureOverlayAttached(Context ctx, String focusedPkg) {
+        if (ctx == null || focusedPkg == null || PKG_HOME.equals(focusedPkg)) return;
+        if (focusedPkg.startsWith("com.android.systemui")
+                || focusedPkg.contains("inputmethod")
+                || focusedPkg.contains("launcher")) return;
+        if (sOverlayAttached || sInFullscreenMode) return;
+        setKeyboardVisible(ctx, sKeyboardVisible, focusedPkg);
+    }
+
+    /** Relanca emoldurado preservando atalho fixado/tema atuais da dock. */
+    public static boolean launchFramedWithSavedChrome(Context ctx, String pkg) {
+        return launchAppInFrame(ctx, pkg, null, "App",
+                sCustomPkgStatic, sCustomLabelStatic, sNightModeStatic);
+    }
+
+    public static boolean enforceFrameIfNeeded(Context ctx, String pkg, Rect winBounds) {
+        if (ctx == null || pkg == null || winBounds == null) return false;
+        if (!sOverlayAttached || sInFullscreenMode || sKeyboardVisible) return false;
+        if (PKG_HOME.equals(pkg) || pkg.startsWith("com.android.systemui")
+                || pkg.contains("inputmethod") || pkg.contains("launcher")) return false;
+        Rect content = getContentBoundsPx(ctx);
+        // Ja emoldurado: a janela freeform reporta bounds com o decor
+        // (left~51, largura~922 nesta tela), nao o retangulo de conteudo.
+        // Tela cheia de verdade e left~0 com largura ~total.
+        if (winBounds.left >= 40) return false;
+        // So corrige janela praticamente cheia; dialogos/popups ficam em paz.
+        WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+        Point size = new Point(1024, 600);
+        if (wm != null && wm.getDefaultDisplay() != null) wm.getDefaultDisplay().getRealSize(size);
+        if (winBounds.width() < size.x * 0.95f) return false;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (pkg.equals(sLastEnforcePkg) && now - sLastEnforceMs < 20000L) return false;
+        sLastEnforcePkg = pkg;
+        sLastEnforceMs = now;
+        Log.i("DockOverlay", "App " + pkg + " em tela cheia atras da dock " + winBounds
+                + "; reemoldurando para " + content);
+        return launchAppInFrame(ctx, pkg, null, "App",
+                sCustomPkgStatic, sCustomLabelStatic, sNightModeStatic);
+    }
 
     // Geracao do lancamento freeform mais recente: invalida reaplicacoes de bounds
     // agendadas quando o usuario clica em outro atalho, volta pra Home ou tela cheia.
@@ -177,6 +239,9 @@ public class DockOverlayService extends Service {
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(ctx)) {
             return;
         }
+        sCustomPkgStatic = customPkg;
+        sCustomLabelStatic = customLabel;
+        sNightModeStatic = nightMode;
         Intent i = new Intent(ctx, DockOverlayService.class);
         i.setAction(ACTION_SHOW);
         i.putExtra(EXTRA_ACTIVE_PKG, activePkg != null ? activePkg : PKG_HOME);
@@ -409,6 +474,9 @@ public class DockOverlayService extends Service {
             if (cl != null) mCustomLabel = cl;
             mNightMode = intent.getBooleanExtra(EXTRA_NIGHT_MODE, mNightMode);
             mInAppsDrawer = intent.getBooleanExtra(EXTRA_IN_APPS_DRAWER, false);
+            sCustomPkgStatic = mCustomPkg;
+            sCustomLabelStatic = mCustomLabel;
+            sNightModeStatic = mNightMode;
 
             attachOverlaysIfNeeded();
             updateHighlightsAndTheme();
@@ -523,6 +591,10 @@ public class DockOverlayService extends Service {
             mWindowManager.addView(mDockView, dockParams);
             mWindowManager.addView(mTopBarView, topParams);
             mAttached = true;
+            sOverlayAttached = true;
+            sCustomPkgStatic = mCustomPkg;
+            sCustomLabelStatic = mCustomLabel;
+            sNightModeStatic = mNightMode;
         } catch (Throwable ignored) {
             detachOverlays();
         }
@@ -547,6 +619,7 @@ public class DockOverlayService extends Service {
             }
         }
         mAttached = false;
+        sOverlayAttached = false;
     }
 
     private void enterFullscreenForActiveApp() {

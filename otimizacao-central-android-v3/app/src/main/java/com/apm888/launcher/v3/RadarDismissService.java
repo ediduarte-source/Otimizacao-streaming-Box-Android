@@ -50,10 +50,19 @@ public class RadarDismissService extends AccessibilityService {
     private int mEmptyScans = 0;
     private boolean mRadarMainSeen = false;
     private boolean mImeVisible = false;
+    // Reemolduramento automatico: app em tela cheia atras da dock (conteudo
+    // cortado a esquerda) por 2 varreduras seguidas -> relanca emoldurado.
+    // Max. 2 tentativas por sessao de primeiro plano p/ nao insistir em app
+    // que recuse freeform.
+    private String mMismatchPkg = null;
+    private int mMismatchScans = 0;
+    private int mEnforceAttempts = 0;
+    private long mLastEnforceAttemptMs = 0L;
     private final Runnable mImeWatch = new Runnable() {
         @Override public void run() {
             boolean visible = false;
             String focusedPkg = null;
+            Rect focusedBounds = null;
             try {
                 List<AccessibilityWindowInfo> ws = getWindows();
                 if (ws != null) for (AccessibilityWindowInfo w : ws) {
@@ -61,9 +70,14 @@ public class RadarDismissService extends AccessibilityService {
                     if (w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) visible = true;
                     if (w.isFocused() && w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
                         AccessibilityNodeInfo root = w.getRoot();
-                        if (root != null && root.getPackageName() != null) {
-                            focusedPkg = root.getPackageName().toString();
+                        if (root != null) {
+                            if (root.getPackageName() != null) {
+                                focusedPkg = root.getPackageName().toString();
+                            }
+                            safeRecycle(root);
                         }
+                        focusedBounds = new Rect();
+                        w.getBoundsInScreen(focusedBounds);
                     }
                 }
             } catch (Throwable ignored) {}
@@ -71,6 +85,62 @@ public class RadarDismissService extends AccessibilityService {
                 mImeVisible = visible;
                 Log.i(TAG, "Teclado " + (visible ? "aberto: dock oculto" : "fechado: dock de volta"));
                 DockOverlayService.setKeyboardVisible(RadarDismissService.this, visible, focusedPkg);
+            }
+            if (!visible && focusedPkg != null
+                    && !DockOverlayService.isOverlayAttached()) {
+                DockOverlayService.ensureOverlayAttached(
+                        RadarDismissService.this, focusedPkg);
+            }
+            if (!visible && focusedPkg != null && focusedBounds != null
+                    && !focusedBounds.isEmpty()) {
+                Rect content = DockOverlayService.getContentBoundsPx(RadarDismissService.this);
+                // Emoldurado reporta left~51/largura~922 (decor freeform);
+                // tela cheia atras da dock e left~0/largura~1024.
+                boolean mismatch = focusedBounds.left < 40
+                        && focusedBounds.width() >= content.right * 0.95f;
+                if (!mismatch) {
+                    mMismatchPkg = null;
+                    mMismatchScans = 0;
+                    mEnforceAttempts = 0;
+                } else if (!DockOverlayService.isOverlayAttached()) {
+                    // Overlay morreu (ex.: update do APK): reanexa primeiro;
+                    // nas proximas varreduras o reemolduramento acontece.
+                    DockOverlayService.ensureOverlayAttached(
+                            RadarDismissService.this, focusedPkg);
+                    mMismatchPkg = focusedPkg;
+                    mMismatchScans = 1;
+                } else if (focusedPkg.equals(mMismatchPkg)) {
+                    mMismatchScans++;
+                    long nowMs = SystemClock.elapsedRealtime();
+                    if (mMismatchScans >= 2 && mEnforceAttempts == 0
+                            && DockOverlayService.enforceFrameIfNeeded(
+                                    RadarDismissService.this, focusedPkg, focusedBounds)) {
+                        mEnforceAttempts = 1;
+                        mLastEnforceAttemptMs = nowMs;
+                        mMismatchScans = 0;
+                        Log.i(TAG, "Reemoldurando " + focusedPkg + " (tentativa 1)");
+                    } else if (mEnforceAttempts == 1
+                            && nowMs - mLastEnforceAttemptMs > 3500L) {
+                        // Relancar nao redimensionou a task existente (Android 9):
+                        // limpa a task nos Recentes e relanca ja emoldurado.
+                        mEnforceAttempts = 2;
+                        mLastEnforceAttemptMs = nowMs;
+                        mMismatchScans = 0;
+                        final String pkgToFrame = focusedPkg;
+                        Log.i(TAG, "Reemoldurando " + pkgToFrame
+                                + " (tentativa 2: reset da task)");
+                        resetFullscreenTaskViaRecents(new Runnable() {
+                            @Override public void run() {
+                                DockOverlayService.launchFramedWithSavedChrome(
+                                        RadarDismissService.this, pkgToFrame);
+                            }
+                        });
+                    }
+                } else {
+                    mMismatchPkg = focusedPkg;
+                    mMismatchScans = 1;
+                    mEnforceAttempts = 0;
+                }
             }
             mHandler.postDelayed(this, 700L);
         }
