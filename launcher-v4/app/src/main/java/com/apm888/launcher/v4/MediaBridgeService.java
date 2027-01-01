@@ -169,6 +169,8 @@ public class MediaBridgeService extends NotificationListenerService {
                 State.positionMs = Math.max(0, ps.getPosition());
                 State.positionAtElapsed = SystemClock.elapsedRealtime();
             }
+            // Retrato pra retomada ao iniciar (app/faixa/posicao).
+            ResumeMedia.record(this);
         } catch (Exception e) {
             Log.w(TAG, "updateFromController: " + e.getMessage());
         }

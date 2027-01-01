@@ -182,6 +182,8 @@ public class MainActivity extends Activity {
         setContentView(buildUi());
         startLocation();
         startSignalListener();
+        // Midia sempre executa de onde parou ao iniciar (1x por boot).
+        ResumeMedia.scheduleOnHomeStart(this);
     }
 
     @Override
@@ -807,6 +809,17 @@ public class MainActivity extends Activity {
                         openSettings();
                     }
                 }));
+        boolean resume = prefs().getBoolean(ResumeMedia.PREF_ENABLED, true);
+        list.addView(settingsRow("Retomar mídia ao iniciar",
+                resume ? "Ligado" : "Desligado",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        prefs().edit().putBoolean(ResumeMedia.PREF_ENABLED,
+                                !prefs().getBoolean(
+                                        ResumeMedia.PREF_ENABLED, true)).apply();
+                        openSettings();
+                    }
+                }));
         list.addView(text("Toque numa opção para trocar. Tudo fica salvo.",
                 13, 0xFF9A9A9A, false));
         settingsOverlay.setVisibility(View.VISIBLE);
@@ -894,6 +907,8 @@ public class MainActivity extends Activity {
         clockView.setText(new SimpleDateFormat("HH:mm", ptBr).format(now));
         dateView.setText(new SimpleDateFormat("EEEE, dd 'de' MMMM", ptBr).format(now));
         tickMusic();
+        // Posicao fresca pra retomada (throttle interno de 4 s).
+        ResumeMedia.record(this);
         tickRadarAndCar();
         tickNav();
         notifHint.setVisibility(notificationAccessGranted() ? View.GONE : View.VISIBLE);

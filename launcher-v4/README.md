@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 411 · versionName 4.1.1
+- Pacote: `com.apm888.launcher.v4` · versionCode 412 · versionName 4.1.2
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -157,3 +157,17 @@ local de dev no script; keystore fora do git). Saída:
   aplicada na barra de progresso e na letra atual).
 - Acumula v4.0.4–v4.1.0, ainda não instalada na box (offline;
   v4.0.3 rodando como HOME). Instalar por cima quando conectar.
+
+## v4.1.2 (01/01/2027)
+- Retomada de mídia ao iniciar ("a mídia, sempre executa de onde
+  parou, ao iniciar"): o serviço grava último app/faixa/posição
+  (throttle 4 s); ao subir a home, 1x por boot, retoma — sessão viva:
+  seek pra posição salva (mesma faixa) + play; app fechado: botão de
+  mídia direcionado ao pacote e, se não bastar, abre o app, dá play e
+  volta pra home. Um comando por tentativa, tentativas espaçadas
+  (2,5 s), máx. 3, single-flight e arbitragem (pausa outro app
+  tocando antes do play). Configurável em Configurações >
+  "Retomar mídia ao iniciar" (ligado por padrão).
+- Acumula v4.0.4–v4.1.1, ainda não instalada na box (offline;
+  v4.0.3 rodando como HOME). Instalar por cima quando conectar e
+  testar a retomada num boot real.
