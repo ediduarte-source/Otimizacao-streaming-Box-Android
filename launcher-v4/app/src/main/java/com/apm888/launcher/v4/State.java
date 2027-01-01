@@ -1,5 +1,6 @@
 package com.apm888.launcher.v4;
 
+import android.graphics.Bitmap;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
 import android.os.SystemClock;
@@ -18,6 +19,8 @@ public final class State {
     public static volatile String artist = "";
     public static volatile String album = "";
     public static volatile String mediaPackage = "";
+    /** Capa do album da sessao ativa (bitmap dos metadados), ou null. */
+    public static volatile Bitmap artwork = null;
     public static volatile long durationMs = 0;
     public static volatile long positionMs = 0;
     public static volatile boolean playing = false;

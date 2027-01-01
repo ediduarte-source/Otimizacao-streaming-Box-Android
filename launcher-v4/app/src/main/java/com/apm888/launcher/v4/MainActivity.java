@@ -2,10 +2,8 @@ package com.apm888.launcher.v4;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -17,9 +15,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.SystemClock;
+import android.telephony.PhoneStateListener;
+import android.telephony.SignalStrength;
+import android.telephony.TelephonyManager;
 import android.media.session.PlaybackState;
 import android.net.TrafficStats;
-import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -74,18 +75,29 @@ public class MainActivity extends Activity {
     // Status / musica
     private TextView clockView, dateView;
     private TextView titleView, artistView, lyricPrev, lyricNow, lyricNext;
+    private ImageView artworkView, sourceIconView;
+    private TextView sourceView;
+    private Object shownArtwork = null;
+    private String shownSourcePkg = null;
     private TextView timeView, notifHint;
     private ProgressBar progress;
     private Button playButton;
     // Radar / carro
     private TextView radarStatus, radarDetail, plateView;
-    private TextView speedView, dataView, batteryView;
+    private TextView speedView, dataView, signalView, tripView;
     // Dock / overlay
     private LinearLayout lastAppSlot;
     private View appsOverlay;
     private GridLayout appsGrid;
 
     private volatile double speedKmh = 0;
+    private volatile float gpsAccuracyM = -1;
+    private volatile double altitudeM = Double.NaN;
+    private volatile double tripMeters = 0;
+    private Location lastTripLocation = null;
+    private final long bootElapsed = SystemClock.elapsedRealtime();
+    private volatile int lteDbm = 0;
+    private volatile int signalLevel = -1;
     private List<Lyrics.Line> lyricLines = new ArrayList<>();
     private String lyricKey = "";
     private String shownTitle = null;
@@ -99,17 +111,25 @@ public class MainActivity extends Activity {
 
     private final LocationListener locationListener = new LocationListener() {
         @Override public void onLocationChanged(Location loc) {
-            if (loc != null && loc.hasSpeed()) speedKmh = loc.getSpeed() * 3.6;
+            if (loc == null) return;
+            if (loc.hasSpeed()) speedKmh = loc.getSpeed() * 3.6;
+            if (loc.hasAccuracy()) gpsAccuracyM = loc.getAccuracy();
+            if (loc.hasAltitude()) altitudeM = loc.getAltitude();
+            // Distancia de viagem desde que o launcher subiu (boot do carro):
+            // so soma trechos plausiveis com GPS razoavel.
+            if (lastTripLocation != null
+                    && (!loc.hasAccuracy() || loc.getAccuracy() <= 50)) {
+                float d = loc.distanceTo(lastTripLocation);
+                long dt = Math.max(1, loc.getTime() - lastTripLocation.getTime());
+                if (d >= 5 && d / (dt / 1000.0) < 60) tripMeters += d;
+            }
+            if (!loc.hasAccuracy() || loc.getAccuracy() <= 50) {
+                lastTripLocation = loc;
+            }
         }
         @Override public void onStatusChanged(String p, int s, Bundle e) { }
         @Override public void onProviderEnabled(String p) { }
         @Override public void onProviderDisabled(String p) { }
-    };
-
-    private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context ctx, Intent intent) {
-            updateBattery(intent);
-        }
     };
 
     @Override
@@ -118,15 +138,13 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(buildUi());
         startLocation();
+        startSignalListener();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         hideSystemUi();
-        Intent sticky = registerReceiver(batteryReceiver,
-                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        updateBattery(sticky);
         refreshLastAppSlot();
         handler.removeCallbacks(ticker);
         handler.post(ticker);
@@ -135,7 +153,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         handler.removeCallbacks(ticker);
-        try { unregisterReceiver(batteryReceiver); } catch (Exception ignored) { }
         super.onPause();
     }
 
@@ -218,21 +235,62 @@ public class MainActivity extends Activity {
     private View buildMusicCard() {
         LinearLayout card = card();
         card.addView(label("MÚSICA"));
-        titleView = text("Nenhuma música tocando", 25, Color.WHITE, true);
+
+        // Capa do album (bitmap da sessao) ao lado de titulo/artista/fonte.
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        artworkView = new ImageView(this);
+        artworkView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable artBg = new GradientDrawable();
+        artBg.setColor(0xFF1C1C1C);
+        artBg.setCornerRadius(dp(10));
+        artworkView.setBackground(artBg);
+        artworkView.setClipToOutline(true);
+        LinearLayout.LayoutParams artParams =
+                new LinearLayout.LayoutParams(dp(84), dp(84));
+        artParams.rightMargin = dp(12);
+        header.addView(artworkView, artParams);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        titleView = text("Nenhuma música tocando", 23, Color.WHITE, true);
         titleView.setMaxLines(2);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(titleView);
-        artistView = text("", 18, 0xFFBBBBBB, false);
+        texts.addView(titleView);
+        artistView = text("", 17, 0xFFBBBBBB, false);
         artistView.setMaxLines(1);
         artistView.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(artistView);
+        texts.addView(artistView);
+
+        // Fonte: icone + nome do app que esta tocando.
+        LinearLayout sourceRow = new LinearLayout(this);
+        sourceRow.setOrientation(LinearLayout.HORIZONTAL);
+        sourceRow.setGravity(Gravity.CENTER_VERTICAL);
+        sourceIconView = new ImageView(this);
+        LinearLayout.LayoutParams srcIconParams =
+                new LinearLayout.LayoutParams(dp(20), dp(20));
+        srcIconParams.rightMargin = dp(6);
+        sourceRow.addView(sourceIconView, srcIconParams);
+        sourceView = text("", 15, 0xFF999999, false);
+        sourceView.setMaxLines(1);
+        sourceView.setEllipsize(TextUtils.TruncateAt.END);
+        sourceRow.addView(sourceView);
+        LinearLayout.LayoutParams srcParams = wrap();
+        srcParams.topMargin = dp(4);
+        texts.addView(sourceRow, srcParams);
+
+        header.addView(texts, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(header);
 
         // Letra SEMPRE visivel: linha anterior / atual / proxima.
         lyricPrev = lyricLine(17, 0xFF777777, false);
         lyricNow = lyricLine(21, Color.WHITE, true);
         lyricNext = lyricLine(17, 0xFF777777, false);
         LinearLayout.LayoutParams lp = wrap();
-        lp.topMargin = dp(18);
+        lp.topMargin = dp(14);
         card.addView(lyricPrev, lp);
         card.addView(lyricNow);
         card.addView(lyricNext);
@@ -328,8 +386,16 @@ public class MainActivity extends Activity {
         dataView.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(dataView);
         card.addView(text("Desde o boot • ciclo dia 12 • aviso 2 GB", 13, 0xFF888888, false));
-        batteryView = text("Bateria: sem leitura na box", 15, 0xFFDDDDDD, false);
-        card.addView(batteryView);
+        // Sem bateria (box ligada direto na fonte): sinal do chip + GPS +
+        // viagem, tudo medido de verdade na box.
+        signalView = text("", 15, 0xFFDDDDDD, false);
+        signalView.setMaxLines(1);
+        signalView.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(signalView);
+        tripView = text("", 15, 0xFFDDDDDD, false);
+        tripView.setMaxLines(1);
+        tripView.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(tripView);
         return card;
     }
 
@@ -453,6 +519,7 @@ public class MainActivity extends Activity {
             artistView.setText(artist == null ? "" : artist);
         }
         playButton.setText(State.playing ? "❚❚" : "▶");
+        updateArtworkAndSource();
 
         long pos = State.currentPositionMs();
         long dur = State.durationMs;
@@ -481,17 +548,50 @@ public class MainActivity extends Activity {
         // Anterior / atual / proxima, sempre visiveis.
         if (lyricLines.isEmpty()) {
             lyricPrev.setText("");
-            lyricNow.setText(title == null || title.length() == 0
-                    ? "" : "♪");
+            lyricNow.setText("");
             lyricNext.setText("");
         } else {
             int idx = Lyrics.indexFor(lyricLines, pos);
             lyricPrev.setText(idx > 0 ? lyricLines.get(idx - 1).text : "");
-            lyricNow.setText(idx >= 0 ? lyricLines.get(idx).text : "♪");
+            lyricNow.setText(idx >= 0 ? lyricLines.get(idx).text : "");
             lyricNext.setText(idx + 1 < lyricLines.size()
                     ? lyricLines.get(idx + 1).text : "");
         }
         shownTitle = title;
+    }
+
+    /**
+     * Capa do album real da sessao; sem capa, icone do app fonte (nunca
+     * simbolo generico). Fonte = icone + nome do app que esta tocando.
+     * So redesenha quando a capa ou a fonte mudam (sem piscar a cada tick).
+     */
+    private void updateArtworkAndSource() {
+        String pkg = State.mediaPackage == null ? "" : State.mediaPackage;
+        Object art = State.artwork;
+        if (art != shownArtwork || !pkg.equals(shownSourcePkg)) {
+            shownArtwork = art;
+            shownSourcePkg = pkg;
+            if (State.artwork != null) {
+                artworkView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                artworkView.setPadding(0, 0, 0, 0);
+                artworkView.setImageBitmap(State.artwork);
+            } else if (pkg.length() > 0 && appIcon(pkg) != null) {
+                artworkView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                artworkView.setPadding(dp(14), dp(14), dp(14), dp(14));
+                artworkView.setImageDrawable(appIcon(pkg));
+            } else {
+                artworkView.setImageDrawable(null);
+            }
+            if (pkg.length() > 0) {
+                Drawable icon = appIcon(pkg);
+                sourceIconView.setImageDrawable(icon);
+                sourceIconView.setVisibility(icon == null ? View.GONE : View.VISIBLE);
+                sourceView.setText(appLabel(pkg));
+            } else {
+                sourceIconView.setVisibility(View.GONE);
+                sourceView.setText("");
+            }
+        }
     }
 
     private void tickRadarAndCar() {
@@ -525,31 +625,30 @@ public class MainActivity extends Activity {
             dataView.setTextColor(total >= DATA_WARN_BYTES
                     ? 0xFFFFCC66 : 0xFFDDDDDD);
         }
-    }
 
-    private void updateBattery(Intent intent) {
-        if (intent == null) return;
-        int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-        int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-        int voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
-        int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-        boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
-                || status == BatteryManager.BATTERY_STATUS_FULL;
-        // A APM888 nao tem sensor de bateria (present=false, voltage=0):
-        // sem leitura real, mostra isso em vez de inventar volts.
-        boolean present = intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true);
-        if (!present || voltageMv <= 0) {
-            batteryView.setText("Bateria: sem leitura na box");
-            return;
+        StringBuilder sig = new StringBuilder();
+        if (lteDbm != 0) {
+            sig.append("Sinal LTE: ").append(lteDbm).append(" dBm");
+            if (signalLevel >= 0) sig.append(" (").append(signalLevel).append("/4)");
+        } else if (signalLevel >= 0) {
+            sig.append("Sinal do chip: ").append(signalLevel).append("/4");
+        } else {
+            sig.append("Sinal do chip: sem leitura");
         }
-        StringBuilder sb = new StringBuilder("Bateria: ");
-        sb.append(String.format(ptBr, "%.2f V", voltageMv / 1000.0));
-        if (level >= 0 && scale > 0) {
-            sb.append(" • ");
-            sb.append(Math.round(level * 100f / scale)).append("%");
+        if (gpsAccuracyM >= 0) {
+            sig.append(" • GPS ±").append(Math.round(gpsAccuracyM)).append(" m");
         }
-        sb.append(charging ? " • carregando" : " • descarregando");
-        batteryView.setText(sb.toString());
+        if (!Double.isNaN(altitudeM)) {
+            sig.append(" • ").append(Math.round(altitudeM)).append(" m alt.");
+        }
+        signalView.setText(sig.toString());
+
+        long tripSec = (SystemClock.elapsedRealtime() - bootElapsed) / 1000;
+        tripView.setText("Viagem: "
+                + String.format(ptBr, "%.1f km", tripMeters / 1000.0)
+                + " • " + String.format(ptBr, "%d:%02d", tripSec / 3600,
+                        (tripSec % 3600) / 60)
+                + " desde o boot");
     }
 
     private boolean notificationAccessGranted() {
@@ -725,6 +824,42 @@ public class MainActivity extends Activity {
         item.addView(label);
         item.setOnClickListener(click);
         return item;
+    }
+
+    // ================= Sinal do chip (LTE) =================
+
+    private void startSignalListener() {
+        try {
+            TelephonyManager tm = (TelephonyManager)
+                    getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null) return;
+            tm.listen(new PhoneStateListener() {
+                @Override public void onSignalStrengthsChanged(SignalStrength ss) {
+                    if (ss == null) return;
+                    try { signalLevel = ss.getLevel(); } catch (Exception ignored) { }
+                    lteDbm = parseLteDbm(ss.toString());
+                }
+            }, PhoneStateListener.LISTEN_SIGNAL_STRENGTHS);
+        } catch (Exception ignored) {
+            // Sem permissao/sem modem: card mostra "sem leitura".
+        }
+    }
+
+    /** RSRP LTE em dBm do dump do SignalStrength (Android 9), ou 0. */
+    static int parseLteDbm(String dump) {
+        if (dump == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("mLteRsrp=(-?\\d+)").matcher(dump);
+        if (m.find()) {
+            int v = Integer.parseInt(m.group(1));
+            if (v < 0 && v > -160) return v;
+        }
+        m = java.util.regex.Pattern.compile("rsrp=(-?\\d+)").matcher(dump);
+        if (m.find()) {
+            int v = Integer.parseInt(m.group(1));
+            if (v < 0 && v > -160) return v;
+        }
+        return 0;
     }
 
     // ================= Localizacao (velocidade GPS) =================

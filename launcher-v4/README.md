@@ -3,14 +3,17 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 403 · versionName 4.0.3
+- Pacote: `com.apm888.launcher.v4` · versionCode 404 · versionName 4.0.4
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
 ## Tela
 
 - **Barra de status**: relógio e data.
-- **Coluna Música**: título/artista da sessão de mídia ativa, letra
+- **Coluna Música**: capa do álbum real da sessão (bitmap dos metadados
+  ALBUM_ART/ART/DISPLAY_ICON, ou download da URI; fallback ícone do app
+  fonte, sem símbolo genérico), título/artista, fonte (ícone + nome do
+  app que está tocando) e letra
   sincronizada do [LRCLIB](https://lrclib.net) **sempre visível**
   (linha anterior / atual / próxima), progresso e controles
   anterior / play-pause / próxima via MediaSession.
@@ -64,3 +67,9 @@ local de dev no script; keystore fora do git). Saída:
   56→44dp, rótulos 13→11sp, dock mais fina, altura devolvida aos cards).
 - v4.0.3: botão Início troca a letra "A" por "Ed" (de Edicarlos); ícone do
   app redesenhado com "Ed". Instalada na box como HOME padrão, tela cheia.
+
+## v4.0.4 (01/01/2027)
+- Card de música: capa do álbum real + fonte (ícone/nome do app tocando);
+  símbolo genérico removido. Fallback da capa = ícone do app fonte.
+- Card Dados do carro sem bateria (box ligada direto na fonte):
+  só velocidade + dados móveis.

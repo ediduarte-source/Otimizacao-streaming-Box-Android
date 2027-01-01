@@ -3,6 +3,8 @@ package com.apm888.launcher.v4;
 import android.app.Notification;
 import android.content.ComponentName;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -13,6 +15,9 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -32,6 +37,8 @@ public class MediaBridgeService extends NotificationListenerService {
             Pattern.compile("(\\d{2,3})\\s*km\\s*/\\s*h", Pattern.CASE_INSENSITIVE);
 
     private MediaSessionManager sessionManager;
+    /** URI de capa ja buscada/buscando, para nao repetir download. */
+    private volatile String artworkUriFetched = "";
     private MediaController current;
     private final MediaController.Callback callback = new MediaController.Callback() {
         @Override public void onMetadataChanged(MediaMetadata metadata) {
@@ -124,7 +131,17 @@ public class MediaBridgeService extends NotificationListenerService {
     }
 
     private void updateFromController(MediaController c) {
-        if (c == null) return;
+        if (c == null) {
+            State.title = "";
+            State.artist = "";
+            State.album = "";
+            State.mediaPackage = "";
+            State.artwork = null;
+            State.playing = false;
+            State.durationMs = 0;
+            State.positionMs = 0;
+            return;
+        }
         try {
             State.mediaPackage = c.getPackageName();
             MediaMetadata md = c.getMetadata();
@@ -139,6 +156,7 @@ public class MediaBridgeService extends NotificationListenerService {
                 State.album = al == null ? "" : al;
                 State.durationMs = Math.max(0,
                         md.getLong(MediaMetadata.METADATA_KEY_DURATION));
+                updateArtwork(md);
             }
             PlaybackState ps = c.getPlaybackState();
             if (ps != null) {
@@ -149,6 +167,54 @@ public class MediaBridgeService extends NotificationListenerService {
         } catch (Exception e) {
             Log.w(TAG, "updateFromController: " + e.getMessage());
         }
+    }
+
+    /**
+     * Capa do album: bitmap dos metadados (ALBUM_ART / ART / DISPLAY_ICON);
+     * se so houver URI http(s), baixa uma vez por URI em thread separada.
+     * Sem capa, State.artwork fica null e a UI usa o icone do app fonte.
+     */
+    private void updateArtwork(MediaMetadata md) {
+        Bitmap bmp = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (bmp == null) bmp = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (bmp == null) bmp = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        if (bmp != null) {
+            State.artwork = bmp;
+            artworkUriFetched = "";
+            return;
+        }
+        String uri = md.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
+        if (uri == null) uri = md.getString(MediaMetadata.METADATA_KEY_ART_URI);
+        if (uri == null) uri = md.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI);
+        if (uri == null || !(uri.startsWith("http://") || uri.startsWith("https://"))) {
+            State.artwork = null;
+            artworkUriFetched = "";
+            return;
+        }
+        if (uri.equals(artworkUriFetched)) return; // ja tem ou ja esta buscando
+        artworkUriFetched = uri;
+        State.artwork = null;
+        final String fetchUri = uri;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(fetchUri).openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(5000);
+                    InputStream in = conn.getInputStream();
+                    Bitmap downloaded = BitmapFactory.decodeStream(in);
+                    in.close();
+                    if (downloaded != null && fetchUri.equals(artworkUriFetched)) {
+                        State.artwork = downloaded;
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "capa do album: " + e.getMessage());
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }).start();
     }
 
     // ---------------- Radar via notificacao ----------------
