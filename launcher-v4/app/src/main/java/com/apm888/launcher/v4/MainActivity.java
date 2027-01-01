@@ -364,7 +364,7 @@ public class MainActivity extends Activity {
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER_VERTICAL);
         dock.setBackgroundColor(0xFF0A0A0A);
-        dock.setPadding(dp(10), dp(4), dp(10), dp(6));
+        dock.setPadding(dp(10), dp(2), dp(10), dp(3));
 
         dock.addView(dockItem(null, "Início", new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -377,7 +377,7 @@ public class MainActivity extends Activity {
         }), dockParams());
 
         // Grade Apps central, em circulo branco.
-        TextView appsBtn = text("▦", 30, Color.BLACK, true);
+        TextView appsBtn = text("▦", 24, Color.BLACK, true);
         appsBtn.setGravity(Gravity.CENTER);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
@@ -386,9 +386,9 @@ public class MainActivity extends Activity {
         appsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openApps(); }
         });
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(56), dp(56));
-        ap.leftMargin = dp(18);
-        ap.rightMargin = dp(18);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(44), dp(44));
+        ap.leftMargin = dp(12);
+        ap.rightMargin = dp(12);
         dock.addView(appsBtn, ap);
 
         dock.addView(dockItem(PKG_YOUTUBE, "YouTube", launchClick(PKG_YOUTUBE)),
@@ -640,8 +640,8 @@ public class MainActivity extends Activity {
         ImageView icon = new ImageView(this);
         Drawable d = appIcon(pkg);
         if (d != null) icon.setImageDrawable(d);
-        lastAppSlot.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView label = text(appLabel(pkg), 13, Color.WHITE, false);
+        lastAppSlot.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        TextView label = text(appLabel(pkg), 11, Color.WHITE, false);
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(1);
         label.setEllipsize(TextUtils.TruncateAt.END);
@@ -705,16 +705,22 @@ public class MainActivity extends Activity {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        ImageView icon = new ImageView(this);
         Drawable d = pkg == null ? null : appIcon(pkg);
         if (d != null) {
+            ImageView icon = new ImageView(this);
             icon.setImageDrawable(d);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
         } else {
-            // Início: icone vetorial do proprio launcher.
-            icon.setImageResource(R.drawable.ic_launcher);
+            // Inicio: inicial do dono, "Ed" (de Edicarlos), no lugar do "A".
+            TextView ed = text("Ed", 16, Color.WHITE, true);
+            ed.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(0xFF222222);
+            ed.setBackground(bg);
+            item.addView(ed, new LinearLayout.LayoutParams(dp(32), dp(32)));
         }
-        item.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView label = text(labelText, 13, Color.WHITE, false);
+        TextView label = text(labelText, 11, Color.WHITE, false);
         label.setGravity(Gravity.CENTER);
         item.addView(label);
         item.setOnClickListener(click);
