@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 404 · versionName 4.0.4
+- Pacote: `com.apm888.launcher.v4` · versionCode 405 · versionName 4.0.5
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -73,3 +73,11 @@ local de dev no script; keystore fora do git). Saída:
   símbolo genérico removido. Fallback da capa = ícone do app fonte.
 - Card Dados do carro sem bateria (box ligada direto na fonte):
   só velocidade + dados móveis.
+
+## v4.0.5 (01/01/2027)
+- Dock inferior: ícones equidistantes — os 6 itens (Início, Waze, Música,
+  círculo Apps, YouTube e slot do último app) ocupam faixas de mesma
+  largura (peso 1 cada), com o círculo Apps centrado na sua faixa; mesma
+  distância centro a centro entre todos.
+- Acumula a v4.0.4 (capa + fonte da música; Dados do carro sem bateria,
+  com sinal LTE, GPS e viagem), ainda não instalada na box.

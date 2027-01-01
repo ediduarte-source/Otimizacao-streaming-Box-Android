@@ -452,10 +452,13 @@ public class MainActivity extends Activity {
         appsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openApps(); }
         });
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(44), dp(44));
-        ap.leftMargin = dp(12);
-        ap.rightMargin = dp(12);
-        dock.addView(appsBtn, ap);
+        // Mesmo peso dos demais itens: os 6 centros da dock ficam
+        // equidistantes (faixas iguais, circulo centrado na sua faixa).
+        LinearLayout appsSlot = new LinearLayout(this);
+        appsSlot.setOrientation(LinearLayout.VERTICAL);
+        appsSlot.setGravity(Gravity.CENTER);
+        appsSlot.addView(appsBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        dock.addView(appsSlot, dockParams());
 
         dock.addView(dockItem(PKG_YOUTUBE, "YouTube", launchClick(PKG_YOUTUBE)),
                 dockParams());
