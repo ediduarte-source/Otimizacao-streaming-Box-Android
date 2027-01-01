@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 418 · versionName 4.1.8
+- Pacote: `com.apm888.launcher.v4` · versionCode 419 · versionName 4.1.9
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -44,7 +44,8 @@ tela 1024x600, tema **preto**, layout inspirado na central JBL.
 | Arquivo | Papel |
 |---|---|
 | `MainActivity.java` | UI programática, GPS, bateria, dados, dock e overlay |
-| `MediaBridgeService.java` | NotificationListener: sessões de mídia + notificações de radar |
+| `MediaBridgeService.java` | NotificationListener: sessões de mídia + notificações de radar/navegação |
+| `NavAccessibilityService.java` | Acessibilidade somente-leitura: manobra/distância/ETA da tela do Waze/Maps |
 | `Lyrics.java` | Busca LRCLIB (`syncedLyrics`) e parse `[mm:ss.xx]` |
 | `State.java` | Estado compartilhado UI/serviço, `transport(long)` |
 | `BootReceiver.java` | Só log no boot (ADB Wi-Fi `persist.adb.tcp.port=5555` e Tailscale já são garantidos na box) |
@@ -210,3 +211,19 @@ local de dev no script; keystore fora do git). Saída:
   conhecido (vermelho se acima dele); escuro e discreto com "--"
   quando nenhuma fonte anuncia limite. Velocidade vermelha acima do
   limite mantida.
+
+## v4.1.9 (01/01/2027)
+- Manobra de navegação via acessibilidade (porte da v3
+  `RadarDismissService.captureActiveNavRoute` + `externalNav` TTL):
+  a notificação do Waze só diz "Ativo. Toque para abrir", então o novo
+  `NavAccessibilityService` (config `res/xml/nav_accessibility_config.xml`,
+  só `com.waze`/`com.google.android.apps.maps`, sem gestos/cliques) lê a
+  tela do Waze/Maps em primeiro plano — distância (ex.: 300 m),
+  manobra/via e ETA/chegada — e guarda no `State` com TTL de 10 min.
+  Card Navegação mostra seta (← esquerda, → direita, ↑ em frente),
+  manobra/via e distância • ETA; sem rota ativa segue honesto
+  ("Sem rota ativa" + via/rumo/velocidade do GPS), e a notificação idle
+  do Waze não apaga a captura fresca. Logs `APM888-NavA11y`
+  (`NAV_CAPTURE` / `NAV_SCAN_NO_ROUTE`). Serviço habilitado via
+  `settings secure enabled_accessibility_services` preservando os
+  existentes (tinker + v3 RadarDismiss).

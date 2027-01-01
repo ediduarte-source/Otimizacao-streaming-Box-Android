@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Somente leitura da tela do Waze/Maps (manobra/distancia/ETA).
+     Sem gestos, sem cliques: canPerformGestures=false. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canPerformGestures="false"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/nav_accessibility_description"
+    android:notificationTimeout="200"
+    android:packageNames="com.waze,com.google.android.apps.maps" />

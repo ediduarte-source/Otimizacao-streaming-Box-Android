@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">APM888</string>
+    <string name="nav_accessibility_description">Lê a próxima manobra, a distância e o tempo de chegada na tela do Waze ou do Google Maps para mostrar no card Navegação da tela inicial. Somente leitura, sem toques.</string>
 </resources>

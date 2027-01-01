@@ -90,18 +90,65 @@ public final class State {
         }
     }
 
-    // ---- Navegacao (notificacao Waze/Maps, lida pelo servico) ----
+    // ---- Navegacao (notificacao Waze/Maps + tela via acessibilidade) ----
     /** true so com rota ativa anunciada; app aberto sem rota = false. */
     public static volatile boolean navActive = false;
     public static volatile String navApp = "";
     public static volatile String navPackage = "";
-    /** Proxima manobra / via, como anunciado (ex.: "300 m - Vire a direita"). */
+    /** Proxima manobra / via, como anunciado (ex.: "Vire a direita na Rua B"). */
     public static volatile String navPrimary = "";
-    /** ETA / distancia restante / detalhe, como anunciado. */
+    /** Distancia + ETA / detalhe, como anunciado (ex.: "300 m • 12 min"). */
     public static volatile String navSecondary = "";
-    /** Seta derivada do texto da manobra (↑ ↰ ↱ ↩ ⤴...), ou "". */
+    /** Seta derivada do texto da manobra (← → ↑ ↩ ⟳...), ou "". */
     public static volatile String navArrow = "";
+    /** Distancia ate a manobra (ex.: "300 m"), ou null. */
+    public static volatile String navDistance = null;
+    /** ETA / tempo restante (ex.: "12 min"), ou null. */
+    public static volatile String navEta = null;
+    /** true se veio da tela do Waze/Maps (acessibilidade), nao da notificacao. */
+    public static volatile boolean navFromAccessibility = false;
     public static volatile long navAtElapsed = 0;
+    /** TTL da rota capturada da tela, como o externalNav da v3: 10 min. */
+    public static final long EXTERNAL_NAV_TTL_MS = 10L * 60L * 1000L;
+    public static volatile long externalNavAtElapsed = 0;
+
+    /** Rota da tela ainda fresca (dentro do TTL)? */
+    public static boolean isExternalNavFresh() {
+        return navFromAccessibility && navActive && externalNavAtElapsed > 0
+                && SystemClock.elapsedRealtime() - externalNavAtElapsed
+                        <= EXTERNAL_NAV_TTL_MS;
+    }
+
+    /**
+     * Recebe manobra capturada da tela do Waze/Maps pelo
+     * NavAccessibilityService (porte do pushExternalNav da v3).
+     */
+    public static void pushExternalNav(String app, String pkg, String primary,
+                                       String secondary, String distance,
+                                       String eta, String arrow) {
+        if (primary == null || primary.trim().isEmpty()) return;
+        navActive = true;
+        navApp = app != null ? app : "";
+        navPackage = pkg != null ? pkg : "";
+        navPrimary = primary.trim();
+        navSecondary = secondary != null ? secondary : "";
+        navDistance = distance;
+        navEta = eta;
+        navArrow = arrow != null ? arrow : "";
+        navFromAccessibility = true;
+        long now = SystemClock.elapsedRealtime();
+        navAtElapsed = now;
+        externalNavAtElapsed = now;
+    }
+
+    /** Expira a rota da tela apos o TTL: volta ao "sem rota" honesto. */
+    public static void expireExternalNavIfStale() {
+        if (navFromAccessibility && externalNavAtElapsed > 0
+                && SystemClock.elapsedRealtime() - externalNavAtElapsed
+                        > EXTERNAL_NAV_TTL_MS) {
+            clearNav();
+        }
+    }
     /** Limite da via anunciado por Waze/Maps/radar (km/h) ou 0. */
     public static volatile int roadLimitKmh = 0;
     public static volatile long roadLimitAtElapsed = 0;
@@ -127,6 +174,10 @@ public final class State {
         navPrimary = "";
         navSecondary = "";
         navArrow = "";
+        navDistance = null;
+        navEta = null;
+        navFromAccessibility = false;
+        externalNavAtElapsed = 0;
         roadLimitKmh = 0;
         roadLimitAtElapsed = 0;
     }

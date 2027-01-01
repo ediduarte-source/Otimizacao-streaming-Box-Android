@@ -690,11 +690,32 @@ public class MainActivity extends Activity {
     }
 
     private void tickNav() {
+        // Rota capturada da tela expira apos o TTL (10 min): sem rota honesto.
+        State.expireExternalNavIfStale();
         if (State.navActive && State.navPrimary.length() > 0) {
             navArrowView.setText(State.navArrow.length() > 0 ? State.navArrow : "\u2191");
             navArrowView.setTextColor(0xFF66DD88);
             navPrimaryView.setText(State.navPrimary);
-            navSecondaryView.setText(State.navSecondary);
+            // Distancia + ETA em destaque; nao repete o que ja esta no texto.
+            StringBuilder detail = new StringBuilder();
+            if (State.navDistance != null
+                    && !State.navPrimary.contains(State.navDistance)) {
+                detail.append(State.navDistance);
+            }
+            if (State.navEta != null
+                    && !State.navPrimary.contains(State.navEta)) {
+                if (detail.length() > 0) detail.append(" \u2022 ");
+                detail.append(State.navEta);
+            }
+            String secondary = State.navSecondary;
+            if (detail.length() > 0 && secondary.length() > 0
+                    && !secondary.contains(detail.toString())) {
+                // secondary ja traz distancia/ETA/chegada da captura.
+                detail = new StringBuilder(secondary);
+            } else if (detail.length() == 0) {
+                detail.append(secondary);
+            }
+            navSecondaryView.setText(detail.toString());
             navSourceView.setText(State.navApp + " \u2022 toque para abrir");
         } else {
             // Sem rota: via atual do GPS (se houver) + rumo/velocidade.

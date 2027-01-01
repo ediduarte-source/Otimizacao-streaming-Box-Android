@@ -383,6 +383,14 @@ public class MediaBridgeService extends NotificationListenerService {
             active = false;
         }
 
+        // Notificacao idle do Waze ("Ativo. Toque para abrir") nao apaga a
+        // manobra capturada da tela via acessibilidade enquanto ela estiver
+        // fresca (TTL 10 min, como o externalNav da v3).
+        if (!active && State.isExternalNavFresh()
+                && pkg.equals(State.navPackage)) {
+            return;
+        }
+
         String allNav = title + " " + titleBig + " " + text + " " + big
                 + " " + sub + " " + info + " " + summary + " " + lines
                 + " " + rvPrimary + " " + rvSecondary;
@@ -399,7 +407,11 @@ public class MediaBridgeService extends NotificationListenerService {
         State.navPackage = pkg;
         State.navPrimary = primary;
         State.navSecondary = secondary;
-        State.navArrow = active ? arrowFor(primary + " " + secondary) : "";
+        State.navDistance = null;
+        State.navEta = null;
+        State.navFromAccessibility = false;
+        State.externalNavAtElapsed = 0;
+        State.navArrow = active ? arrowFor(primary) : "";
         State.navAtElapsed = SystemClock.elapsedRealtime();
     }
 
@@ -417,8 +429,8 @@ public class MediaBridgeService extends NotificationListenerService {
         if (low.contains("rotat") || low.contains("roundabout")) return "\u27f3";
         boolean left = low.contains("esquerda") || low.contains("left");
         boolean right = low.contains("direita") || low.contains("right");
-        if (left) return "\u21b0";
-        if (right) return "\u21b1";
+        if (left) return "\u2190";
+        if (right) return "\u2192";
         if (low.contains("saia") || low.contains("saída") || low.contains("saida")
                 || low.contains("exit")) return "\u2934";
         if (low.contains("chegou") || low.contains("destino")

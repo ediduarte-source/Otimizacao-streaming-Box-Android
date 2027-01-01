@@ -1,0 +1,263 @@
+package com.apm888.launcher.v4;
+
+import android.accessibilityservice.AccessibilityService;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Leitura de manobra de navegacao via acessibilidade (porte da v3,
+ * RadarDismissService.captureActiveNavRoute/traverseNav).
+ *
+ * Motivo: a notificacao do Waze so diz "Ativo. Toque para abrir" — sem
+ * manobra, distancia nem ETA. A tela do Waze/Maps em primeiro plano expoe
+ * esses textos na arvore de acessibilidade; capturamos (somente leitura,
+ * sem gestos/cliques) e guardamos no State com TTL de 10 min
+ * (State.EXTERNAL_NAV_TTL_MS, como o externalNav da v3), para o card
+ * Navegacao da home mostrar seta/distancia/via/ETA ao voltar pra home.
+ *
+ * Sem rota ativa nao inventa nada: rua atual/velocidade sozinhas nao
+ * viram manobra — exige distancia ou ETA junto de manobra/via.
+ */
+public class NavAccessibilityService extends AccessibilityService {
+
+    private static final String TAG = "APM888-NavA11y";
+    private static final String PKG_WAZE = "com.waze";
+    private static final String PKG_MAPS = "com.google.android.apps.maps";
+    private static final long SCAN_INTERVAL_MS = 1200L;
+    private static final long NO_ROUTE_LOG_INTERVAL_MS = 30000L;
+    private static final int MAX_DEPTH = 24;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long lastScanMs = 0L;
+    private long lastNoRouteLogMs = 0L;
+    private String pendingPkg = null;
+
+    private final Runnable delayedScan = new Runnable() {
+        @Override public void run() {
+            if (pendingPkg != null) capture(pendingPkg, true);
+        }
+    };
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        Log.i(TAG, "NAV_A11Y_CONNECTED servico de leitura de manobra ativo");
+    }
+
+    @Override
+    public void onInterrupt() { }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getPackageName() == null) return;
+        String pkg = event.getPackageName().toString();
+        if (!PKG_WAZE.equals(pkg) && !PKG_MAPS.equals(pkg)) return;
+        capture(pkg, false);
+        // A arvore pode popular logo apos a troca de janela: revarre 1x.
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            pendingPkg = pkg;
+            handler.removeCallbacks(delayedScan);
+            handler.postDelayed(delayedScan, 900L);
+        }
+    }
+
+    private void capture(String pkg, boolean force) {
+        long now = SystemClock.elapsedRealtime();
+        if (!force && now - lastScanMs < SCAN_INTERVAL_MS) return;
+        lastScanMs = now;
+
+        AccessibilityNodeInfo root = findWindowRootForPackage(pkg);
+        if (root == null) return;
+        NavScan res = new NavScan();
+        try {
+            traverse(root, 0, res);
+        } catch (Throwable ignored) {
+        } finally {
+            safeRecycle(root);
+        }
+
+        String maneuver = res.maneuver != null ? res.maneuver : res.street;
+        boolean routeEvidence = maneuver != null
+                && (res.distance != null || res.eta != null);
+        if (!routeEvidence) {
+            if (now - lastNoRouteLogMs >= NO_ROUTE_LOG_INTERVAL_MS) {
+                lastNoRouteLogMs = now;
+                Log.i(TAG, "NAV_SCAN_NO_ROUTE pkg=" + pkg
+                        + " street=" + res.street
+                        + " distance=" + res.distance
+                        + " eta=" + res.eta);
+            }
+            return;
+        }
+
+        String appName = PKG_WAZE.equals(pkg) ? "Waze" : "Google Maps";
+        StringBuilder secondary = new StringBuilder();
+        if (res.distance != null) secondary.append(res.distance);
+        if (res.eta != null) {
+            if (secondary.length() > 0) secondary.append(" \u2022 ");
+            secondary.append(res.eta);
+        }
+        if (res.arrival != null) {
+            if (secondary.length() > 0) secondary.append(" \u2022 ");
+            secondary.append("Chegada ").append(res.arrival);
+        }
+        String arrow = MediaBridgeService.arrowFor(
+                maneuver + " " + (res.maneuverDesc != null ? res.maneuverDesc : ""));
+        State.pushExternalNav(appName, pkg, maneuver,
+                secondary.toString(), res.distance, res.eta, arrow);
+        Log.i(TAG, "NAV_CAPTURE pkg=" + pkg
+                + " arrow=" + arrow
+                + " distance=" + res.distance
+                + " maneuver=" + maneuver
+                + " eta=" + res.eta
+                + " arrival=" + res.arrival);
+    }
+
+    private static final class NavScan {
+        String maneuver = null;      // texto com direcao (vire/siga/saia...)
+        String maneuverDesc = null;  // contentDescription da seta/icone
+        String street = null;        // via da proxima manobra (por viewId)
+        String distance = null;      // ex.: "300 m", "1,2 km"
+        String eta = null;           // ex.: "12 min", "1 h 5 min"
+        String arrival = null;       // ex.: "14:30"
+    }
+
+    private void traverse(AccessibilityNodeInfo node, int depth, NavScan out) {
+        if (node == null || depth > MAX_DEPTH) return;
+        String id = safeLower(node.getViewIdResourceName());
+        consider(textOf(node.getText()), id, false, out);
+        consider(textOf(node.getContentDescription()), id, true, out);
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                traverse(child, depth + 1, out);
+                safeRecycle(child);
+            }
+        }
+    }
+
+    private void consider(String raw, String id, boolean isDesc, NavScan out) {
+        if (raw == null) return;
+        String s = raw.trim().replace('\n', ' ');
+        if (s.length() < 2 || s.length() > 90) return;
+        String low = s.toLowerCase(Locale.ROOT);
+
+        if (isIdleText(low)) return;
+
+        // ETA / duracao restante.
+        if (out.eta == null && (id.contains("eta") || id.contains("duration")
+                || id.contains("time_to") || id.contains("remaining")
+                || low.matches("^\\d{1,3}\\s*min(utos)?$")
+                || low.matches("^\\d+\\s*h\\s*\\d{0,2}\\s*(min)?$")
+                || low.matches("^\\d+\\s*h\\s*\\d+\\s*min$")
+                || low.matches(".*\\b\\d{1,3}\\s*min\\b.*\\b\\d+([,.]\\d+)?\\s*km\\b.*"))) {
+            out.eta = s;
+            return;
+        }
+        // Hora de chegada.
+        if (out.arrival == null && (id.contains("arrival") || id.contains("clock")
+                || low.contains("chegada") || low.contains("arrival"))) {
+            java.util.regex.Matcher m =
+                    java.util.regex.Pattern.compile("\\d{1,2}:\\d{2}").matcher(s);
+            if (m.find()) {
+                out.arrival = m.group();
+                return;
+            }
+        }
+        // Distancia ate a manobra (isolada ou "em 300 m").
+        if (out.distance == null && (id.contains("distance") || id.contains("dist")
+                || low.matches("^\\d+([,.]\\d+)?\\s*(km|m)$")
+                || low.matches("^em\\s+\\d+([,.]\\d+)?\\s*(km|m)$"))) {
+            out.distance = s.replaceFirst("(?i)^em\\s+", "");
+            return;
+        }
+        // Manobra com direcao explicita (texto ou descricao da seta).
+        if (isManeuverText(low)) {
+            if (isDesc) {
+                if (out.maneuverDesc == null) out.maneuverDesc = s;
+                if (out.maneuver == null) out.maneuver = s;
+            } else if (out.maneuver == null
+                    || (out.maneuverDesc != null
+                            && out.maneuver.equals(out.maneuverDesc))) {
+                out.maneuver = s;
+            }
+            return;
+        }
+        // Via da proxima manobra pelo viewId (banner superior Waze/Maps).
+        if (!isDesc && out.street == null
+                && (id.contains("street") || id.contains("instruction")
+                || id.contains("maneuver") || id.contains("turn")
+                || id.contains("nav_bar") || id.contains("destination")
+                || id.contains("next_road") || id.contains("road_name"))) {
+            out.street = s;
+        }
+    }
+
+    private static boolean isManeuverText(String low) {
+        return low.contains("vire") || low.contains("virar")
+                || low.contains("curva \u00e0") || low.contains("curva a ")
+                || low.contains("esquerda") || low.contains("direita")
+                || low.contains("continue") || low.contains("continua")
+                || low.contains("siga") || low.contains("mantenha")
+                || low.contains("saia") || low.contains("sa\u00edda")
+                || low.contains("rotat\u00f3ria") || low.contains("rotatoria")
+                || low.contains("retorno") || low.contains("u-turn")
+                || low.contains("turn left") || low.contains("turn right")
+                || low.contains("keep left") || low.contains("keep right")
+                || low.contains("straight") || low.contains("em frente")
+                || low.contains("chegou") || low.contains("destino");
+    }
+
+    private static boolean isIdleText(String low) {
+        return low.equals("waze") || low.equals("google maps")
+                || low.equals("maps") || low.equals("pesquisar")
+                || low.equals("para onde?") || low.equals("ir")
+                || low.contains("toque para abrir")
+                || low.contains("tap to open");
+    }
+
+    private AccessibilityNodeInfo findWindowRootForPackage(String targetPkg) {
+        AccessibilityNodeInfo active = getRootInActiveWindow();
+        if (active != null) {
+            CharSequence p = active.getPackageName();
+            if (p != null && targetPkg.equals(p.toString())) return active;
+            safeRecycle(active);
+        }
+        List<AccessibilityWindowInfo> windows = getWindows();
+        if (windows != null) {
+            for (AccessibilityWindowInfo w : windows) {
+                if (w == null) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null) {
+                    CharSequence p = r.getPackageName();
+                    if (p != null && targetPkg.equals(p.toString())) return r;
+                    safeRecycle(r);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String textOf(CharSequence cs) {
+        return cs == null ? null : cs.toString();
+    }
+
+    private static String safeLower(CharSequence cs) {
+        return cs == null ? "" : cs.toString().trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static void safeRecycle(AccessibilityNodeInfo node) {
+        if (node != null) {
+            try { node.recycle(); } catch (Throwable ignored) { }
+        }
+    }
+}

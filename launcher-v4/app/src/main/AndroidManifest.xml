@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.apm888.launcher.v4"
-    android:versionCode="418"
-    android:versionName="4.1.8">
+    android:versionCode="419"
+    android:versionName="4.1.9">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
 
@@ -46,6 +46,22 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+
+
+        <!-- Leitura de manobra da tela do Waze/Maps (somente leitura,
+             sem gestos): a notificacao do Waze nao traz manobra/ETA. -->
+        <service
+            android:name=".NavAccessibilityService"
+            android:exported="true"
+            android:label="APM888 Navegação (manobra)"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/nav_accessibility_config" />
         </service>
 
         <receiver
