@@ -66,6 +66,8 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     private static final String PKG_WAZE = "com.waze";
+    private static final String PKG_RADAR_FREE = "com.vialsoft.radarbot_free";
+    private static final String PKG_RADAR_PRO = "com.vialsoft.radarbot";
     private static final String PKG_YOUTUBE = "com.google.android.youtube";
     private static final String PKG_YT_MUSIC = "com.google.android.apps.youtube.music";
     /** Ordem de preferencia do botao Musica do dock. */
@@ -540,7 +542,22 @@ public class MainActivity extends Activity {
         card.addView(row);
         View sp2 = new View(this);
         card.addView(sp2, new LinearLayout.LayoutParams(1, 0, 1f));
+        // Igual ao card de musica: tocar abre o app de radar instalado.
+        // O card continua sem marca; so o toque conhece o pacote.
+        card.setContentDescription("Radar, toque para abrir");
+        addTouchFeedback(card);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                launchPackage(resolveRadarPackage());
+            }
+        });
         return card;
+    }
+
+    /** App de radar instalado: Pro se houver, senao Free. */
+    private String resolveRadarPackage() {
+        if (isInstalled(PKG_RADAR_PRO)) return PKG_RADAR_PRO;
+        return PKG_RADAR_FREE;
     }
 
     private View buildCarCard() {

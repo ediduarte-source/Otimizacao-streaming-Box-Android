@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 413 · versionName 4.1.3
+- Pacote: `com.apm888.launcher.v4` · versionCode 415 · versionName 4.1.5
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -182,3 +182,13 @@ local de dev no script; keystore fora do git). Saída:
   mídia salvo; depois o fixo configurado).
 - Instalada e testada na box (HOME v4): toque no ícone abriu o
   TuneIn, fonte atual; screenshot teste-remoto/home-v413-full.png.
+
+## v4.1.4 (01/01/2027)
+- Card de música redistribuído: capa/cabeçalho fixos, letra flexível,
+  progresso/controles fixos e respiro claro acima da dock.
+- Instalada na box como HOME, screenshot teste-remoto/home-v414-full.png.
+
+## v4.1.5 (01/01/2027)
+- Tocar no card Radar abre o app de radar instalado (Pro se houver,
+  senão Free), igual ao comportamento do card/app de música.
+- O card continua sem marca: só "RADAR", status e placa de limite.
