@@ -14,6 +14,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationListener;
+import android.location.Address;
+import android.location.Geocoder;
 import android.location.LocationManager;
 import android.os.SystemClock;
 import android.telephony.PhoneStateListener;
@@ -85,6 +87,13 @@ public class MainActivity extends Activity {
     // Radar / carro
     private TextView radarStatus, radarDetail, plateView;
     private TextView speedView, dataView, signalView, tripView;
+    // Navegacao
+    private TextView navArrowView, navPrimaryView, navSecondaryView, navSourceView;
+    private volatile String currentRoad = "";
+    private volatile float bearingDeg = -1;
+    private Location lastKnownLocation = null;
+    private long lastGeocodeElapsed = 0;
+    private Location lastGeocodeLocation = null;
     // Dock / overlay
     private LinearLayout lastAppSlot;
     private View appsOverlay;
@@ -115,6 +124,9 @@ public class MainActivity extends Activity {
             if (loc.hasSpeed()) speedKmh = loc.getSpeed() * 3.6;
             if (loc.hasAccuracy()) gpsAccuracyM = loc.getAccuracy();
             if (loc.hasAltitude()) altitudeM = loc.getAltitude();
+            if (loc.hasBearing()) bearingDeg = loc.getBearing();
+            lastKnownLocation = loc;
+            maybeGeocodeRoad(loc);
             // Distancia de viagem desde que o launcher subiu (boot do carro):
             // so soma trechos plausiveis com GPS razoavel.
             if (lastTripLocation != null
@@ -404,25 +416,94 @@ public class MainActivity extends Activity {
         card.addView(label("NAVEGAÇÃO"));
         View navSp1 = new View(this);
         card.addView(navSp1, new LinearLayout.LayoutParams(1, 0, 1f));
-        ImageView icon = new ImageView(this);
-        Drawable wazeIcon = appIcon(PKG_WAZE);
-        if (wazeIcon != null) icon.setImageDrawable(wazeIcon);
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(76), dp(76));
-        ip.gravity = Gravity.CENTER_HORIZONTAL;
-        ip.topMargin = dp(10);
-        card.addView(icon, ip);
-        TextView name = text("Waze", 25, Color.WHITE, true);
-        name.setGravity(Gravity.CENTER);
-        card.addView(name);
-        TextView hint = text("Toque para abrir", 15, 0xFFAAAAAA, false);
-        hint.setGravity(Gravity.CENTER);
-        card.addView(hint);
+        // Dados reais de navegacao, sem logo grande: seta da manobra,
+        // via/manobra anunciada e ETA/distancia (notificacao Waze/Maps).
+        navArrowView = text("\u2191", 54, Color.WHITE, true);
+        navArrowView.setGravity(Gravity.CENTER);
+        card.addView(navArrowView);
+        navPrimaryView = text("Sem rota ativa", 22, Color.WHITE, true);
+        navPrimaryView.setGravity(Gravity.CENTER);
+        navPrimaryView.setMaxLines(3);
+        navPrimaryView.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(navPrimaryView);
+        navSecondaryView = text("", 16, 0xFFBBBBBB, false);
+        navSecondaryView.setGravity(Gravity.CENTER);
+        navSecondaryView.setMaxLines(3);
+        navSecondaryView.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(navSecondaryView);
+        navSourceView = text("Toque para abrir o Waze", 13, 0xFF888888, false);
+        navSourceView.setGravity(Gravity.CENTER);
+        card.addView(navSourceView);
         View navSp2 = new View(this);
         card.addView(navSp2, new LinearLayout.LayoutParams(1, 0, 1f));
         card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { launchPackage(PKG_WAZE); }
+            @Override public void onClick(View v) {
+                String pkg = State.navPackage;
+                launchPackage(pkg != null && pkg.length() > 0 ? pkg : PKG_WAZE);
+            }
         });
         return card;
+    }
+
+    /** Via atual por geocodificacao reversa do GPS (throttle 20s/100m). */
+    private void maybeGeocodeRoad(final Location loc) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastGeocodeElapsed < 20000) return;
+        if (lastGeocodeLocation != null
+                && loc.distanceTo(lastGeocodeLocation) < 100) return;
+        lastGeocodeElapsed = now;
+        lastGeocodeLocation = loc;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Geocoder gc = new Geocoder(MainActivity.this, ptBr);
+                    List<Address> list = gc.getFromLocation(
+                            loc.getLatitude(), loc.getLongitude(), 1);
+                    if (list != null && !list.isEmpty()) {
+                        Address a = list.get(0);
+                        String road = a.getThoroughfare();
+                        if (road == null || road.length() == 0) {
+                            road = a.getFeatureName();
+                        }
+                        if (road != null && road.length() > 0) {
+                            String city = a.getLocality();
+                            currentRoad = road + (city != null && city.length() > 0
+                                    ? " \u2022 " + city : "");
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Sem rede/geocoder: card segue honesto, sem via inventada.
+                }
+            }
+        }).start();
+    }
+
+    private String compass(float deg) {
+        if (deg < 0) return "";
+        String[] pts = {"N", "NE", "L", "SE", "S", "SO", "O", "NO"};
+        return pts[Math.round(deg / 45f) % 8];
+    }
+
+    private void tickNav() {
+        if (State.navActive && State.navPrimary.length() > 0) {
+            navArrowView.setText(State.navArrow.length() > 0 ? State.navArrow : "\u2191");
+            navArrowView.setTextColor(0xFF66DD88);
+            navPrimaryView.setText(State.navPrimary);
+            navSecondaryView.setText(State.navSecondary);
+            navSourceView.setText(State.navApp + " \u2022 toque para abrir");
+        } else {
+            // Sem rota: via atual do GPS (se houver) + rumo/velocidade.
+            navArrowView.setText("\u25ce");
+            navArrowView.setTextColor(0xFF888888);
+            navPrimaryView.setText(currentRoad.length() > 0
+                    ? currentRoad : "Sem rota ativa");
+            StringBuilder sb = new StringBuilder("Sem rota ativa");
+            String c = compass(bearingDeg);
+            if (c.length() > 0) sb.append(" \u2022 rumo ").append(c);
+            sb.append(" \u2022 ").append(Math.round(speedKmh)).append(" km/h");
+            navSecondaryView.setText(sb.toString());
+            navSourceView.setText("Toque para abrir o Waze");
+        }
     }
 
     private View buildDock() {
@@ -508,6 +589,7 @@ public class MainActivity extends Activity {
         dateView.setText(new SimpleDateFormat("EEEE, dd 'de' MMMM", ptBr).format(now));
         tickMusic();
         tickRadarAndCar();
+        tickNav();
         notifHint.setVisibility(notificationAccessGranted() ? View.GONE : View.VISIBLE);
     }
 

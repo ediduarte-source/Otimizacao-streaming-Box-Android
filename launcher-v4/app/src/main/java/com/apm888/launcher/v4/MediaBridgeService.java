@@ -14,10 +14,13 @@ import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+import android.widget.RemoteViews;
 
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -33,6 +36,8 @@ import java.util.regex.Pattern;
 public class MediaBridgeService extends NotificationListenerService {
 
     private static final String TAG = "APM888-Bridge";
+    private static final String PKG_WAZE = "com.waze";
+    private static final String PKG_MAPS = "com.google.android.apps.maps";
     private static final Pattern LIMIT =
             Pattern.compile("(\\d{2,3})\\s*km\\s*/\\s*h", Pattern.CASE_INSENSITIVE);
 
@@ -226,9 +231,18 @@ public class MediaBridgeService extends NotificationListenerService {
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
-        if (sbn != null && isRadarPackage(sbn.getPackageName())) {
+        if (sbn == null) return;
+        if (isRadarPackage(sbn.getPackageName())) {
             State.clearRadar();
         }
+        if (isNavPackage(sbn.getPackageName())
+                && sbn.getPackageName().equals(State.navPackage)) {
+            State.clearNav();
+        }
+    }
+
+    private boolean isNavPackage(String pkg) {
+        return PKG_WAZE.equals(pkg) || PKG_MAPS.equals(pkg);
     }
 
     private boolean isRadarPackage(String pkg) {
@@ -239,6 +253,10 @@ public class MediaBridgeService extends NotificationListenerService {
         if (sbn == null) return;
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null) return;
+        if (isNavPackage(sbn.getPackageName())) {
+            handleNavNotification(sbn, n);
+            return;
+        }
         Bundle ex = n.extras;
         String title = charSeq(ex.getCharSequence(Notification.EXTRA_TITLE));
         String text = charSeq(ex.getCharSequence(Notification.EXTRA_TEXT));
@@ -269,6 +287,198 @@ public class MediaBridgeService extends NotificationListenerService {
         State.radarLimitKmh = limit;
         State.radarDetail = cleanBrand(all);
         State.radarAtElapsed = SystemClock.elapsedRealtime();
+    }
+
+    // ---------------- Navegacao via notificacao (Waze/Maps) ----------------
+
+    /**
+     * Le a notificacao de navegacao como a v3 lia: extras + textos das
+     * RemoteViews customizadas. Rota ativa vira manobra/via + ETA/distancia
+     * no State; app aberto sem rota marca navActive=false (UI mostra via
+     * atual por GPS e "sem rota", nunca so o logo).
+     */
+    private void handleNavNotification(StatusBarNotification sbn, Notification n) {
+        String pkg = sbn.getPackageName();
+        String appName = PKG_WAZE.equals(pkg) ? "Waze" : "Google Maps";
+        Bundle ex = n.extras;
+        String title = charSeq(ex.getCharSequence(Notification.EXTRA_TITLE));
+        String titleBig = charSeq(ex.getCharSequence(Notification.EXTRA_TITLE_BIG));
+        String text = charSeq(ex.getCharSequence(Notification.EXTRA_TEXT));
+        String big = charSeq(ex.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        String sub = charSeq(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
+        String info = charSeq(ex.getCharSequence(Notification.EXTRA_INFO_TEXT));
+        String summary = charSeq(ex.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+        String lines = "";
+        CharSequence[] arr = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (arr != null) {
+            StringBuilder sb = new StringBuilder();
+            for (CharSequence c : arr) {
+                String v = charSeq(c);
+                if (v.length() > 0) {
+                    if (sb.length() > 0) sb.append(" \u2022 ");
+                    sb.append(v);
+                }
+            }
+            lines = sb.toString();
+        }
+        List<String> rv = extractRemoteViewsTexts(n);
+        String rvPrimary = rv.size() >= 1 ? rv.get(0) : "";
+        String rvSecondary = "";
+        if (rv.size() >= 2) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 1; i < Math.min(rv.size(), 4); i++) {
+                if (sb.length() > 0) sb.append(" \u2022 ");
+                sb.append(rv.get(i));
+            }
+            rvSecondary = sb.toString();
+        }
+
+        boolean genericTitle = title.equalsIgnoreCase("Waze")
+                || title.equalsIgnoreCase("Maps")
+                || title.equalsIgnoreCase("Google Maps");
+        String lowText = text.toLowerCase(Locale.US);
+        boolean idle = lowText.contains("toque para abrir")
+                || lowText.contains("tap to open")
+                || lowText.contains("is running")
+                || lowText.contains("em execu");
+
+        String primary, secondary;
+        boolean active;
+        if (rvPrimary.length() > 0 && (genericTitle || title.isEmpty() || idle)
+                && !isIdleNavText(rvPrimary)) {
+            primary = rvPrimary;
+            secondary = firstNonEmpty(rvSecondary, sub, info, big, lines);
+            active = true;
+        } else if (!genericTitle && !idle
+                && (title.length() > 0 || titleBig.length() > 0 || big.length() > 0)) {
+            primary = firstNonEmpty(titleBig, title, big, text);
+            secondary = joinNonEmpty(text.equals(primary) ? "" : text,
+                    sub, info, summary, lines,
+                    big.equals(primary) ? "" : big, rvSecondary);
+            active = true;
+        } else {
+            // App aberto sem rota: nao inventa manobra.
+            primary = "";
+            secondary = "";
+            active = false;
+        }
+
+        State.navActive = active;
+        State.navApp = appName;
+        State.navPackage = pkg;
+        State.navPrimary = primary;
+        State.navSecondary = secondary;
+        State.navArrow = active ? arrowFor(primary + " " + secondary) : "";
+        State.navAtElapsed = SystemClock.elapsedRealtime();
+    }
+
+    private boolean isIdleNavText(String s) {
+        String low = s.toLowerCase(Locale.US);
+        return low.contains("toque para abrir") || low.contains("tap to open")
+                || low.equals("waze") || low.equals("google maps");
+    }
+
+    /** Seta da manobra a partir das palavras anunciadas (pt/en). */
+    static String arrowFor(String text) {
+        String low = text == null ? "" : text.toLowerCase(Locale.US);
+        if (low.contains("retorno") || low.contains("u-turn")
+                || low.contains("u turn")) return "\u21a9";
+        if (low.contains("rotat") || low.contains("roundabout")) return "\u27f3";
+        boolean left = low.contains("esquerda") || low.contains("left");
+        boolean right = low.contains("direita") || low.contains("right");
+        if (left) return "\u21b0";
+        if (right) return "\u21b1";
+        if (low.contains("saia") || low.contains("saída") || low.contains("saida")
+                || low.contains("exit")) return "\u2934";
+        if (low.contains("chegou") || low.contains("destino")
+                || low.contains("arriv")) return "\u2691";
+        return "\u2191";
+    }
+
+    private static String firstNonEmpty(String... vals) {
+        for (String v : vals) if (v != null && v.trim().length() > 0) return v.trim();
+        return "";
+    }
+
+    private static String joinNonEmpty(String... vals) {
+        StringBuilder sb = new StringBuilder();
+        for (String v : vals) {
+            if (v != null && v.trim().length() > 0
+                    && sb.indexOf(v.trim()) < 0) {
+                if (sb.length() > 0) sb.append(" \u2022 ");
+                sb.append(v.trim());
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Textos das RemoteViews customizadas (Maps/Waze) via reflection em
+     * mActions, como na v3: sem inflar view, sem InflateException.
+     */
+    private List<String> extractRemoteViewsTexts(Notification n) {
+        List<String> out = new ArrayList<>();
+        RemoteViews[] views = {n.bigContentView, n.contentView, n.headsUpContentView};
+        for (RemoteViews rv : views) {
+            if (rv == null) continue;
+            extractActionsByReflection(rv, out);
+            if (!out.isEmpty()) break;
+        }
+        return out;
+    }
+
+    private void extractActionsByReflection(RemoteViews rv, List<String> out) {
+        try {
+            Field fActions = RemoteViews.class.getDeclaredField("mActions");
+            fActions.setAccessible(true);
+            Object raw = fActions.get(rv);
+            if (!(raw instanceof List)) return;
+            for (Object action : (List<?>) raw) {
+                if (action == null) continue;
+                Class<?> cls = action.getClass();
+                Field fMethod = findField(cls, "methodName");
+                Field fValue = findField(cls, "value");
+                if (fMethod != null && fValue != null) {
+                    fMethod.setAccessible(true);
+                    fValue.setAccessible(true);
+                    if ("setText".equals(fMethod.get(action))
+                            && fValue.get(action) instanceof CharSequence) {
+                        addCleanNavText(out, fValue.get(action).toString());
+                    }
+                } else {
+                    Field fNested = findField(cls, "nestedViews");
+                    if (fNested != null) {
+                        fNested.setAccessible(true);
+                        Object nested = fNested.get(action);
+                        if (nested instanceof RemoteViews) {
+                            extractActionsByReflection((RemoteViews) nested, out);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private static Field findField(Class<?> cls, String name) {
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try { return cur.getDeclaredField(name); }
+            catch (NoSuchFieldException ignored) { cur = cur.getSuperclass(); }
+        }
+        return null;
+    }
+
+    private static void addCleanNavText(List<String> out, String raw) {
+        if (raw == null || out.size() >= 10) return;
+        String s = raw.trim().replace('\n', ' ');
+        if (s.length() == 0) return;
+        String low = s.toLowerCase(Locale.US);
+        if (low.equals("desligar") || low.equals("sair da navegação")
+                || low.equals("sair da navegacao") || low.equals("exit navigation")
+                || low.equals("parar") || low.equals("stop")
+                || low.equals("fechar") || low.equals("cancelar")) return;
+        for (String item : out) if (item.equalsIgnoreCase(s)) return;
+        out.add(s);
     }
 
     /** Limite so vale se anunciado em km/h, entre 20 e 120, multiplo de 10. */

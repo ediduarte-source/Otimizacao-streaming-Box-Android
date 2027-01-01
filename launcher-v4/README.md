@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 405 · versionName 4.0.5
+- Pacote: `com.apm888.launcher.v4` · versionCode 406 · versionName 4.0.6
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -81,3 +81,12 @@ local de dev no script; keystore fora do git). Saída:
   distância centro a centro entre todos.
 - Acumula a v4.0.4 (capa + fonte da música; Dados do carro sem bateria,
   com sinal LTE, GPS e viagem), ainda não instalada na box.
+
+## v4.0.6 (01/01/2027)
+- Card Navegação com dados reais, sem logo do Waze: seta da próxima
+  manobra (derivada do texto anunciado), manobra/via e ETA/distância
+  lidos da notificação do Waze/Google Maps pelo notification listener
+  (extras + RemoteViews via reflection, como a v3 lia). Sem rota ativa:
+  via atual por GPS/geocoder + rumo/velocidade e estado honesto
+  "Sem rota ativa". Toque abre o app da rota (ou o Waze).
+- Acumula v4.0.4 + v4.0.5 (dock equidistante), ainda não instaladas.

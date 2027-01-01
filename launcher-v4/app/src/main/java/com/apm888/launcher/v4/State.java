@@ -74,6 +74,28 @@ public final class State {
         }
     }
 
+    // ---- Navegacao (notificacao Waze/Maps, lida pelo servico) ----
+    /** true so com rota ativa anunciada; app aberto sem rota = false. */
+    public static volatile boolean navActive = false;
+    public static volatile String navApp = "";
+    public static volatile String navPackage = "";
+    /** Proxima manobra / via, como anunciado (ex.: "300 m - Vire a direita"). */
+    public static volatile String navPrimary = "";
+    /** ETA / distancia restante / detalhe, como anunciado. */
+    public static volatile String navSecondary = "";
+    /** Seta derivada do texto da manobra (↑ ↰ ↱ ↩ ⤴...), ou "". */
+    public static volatile String navArrow = "";
+    public static volatile long navAtElapsed = 0;
+
+    public static void clearNav() {
+        navActive = false;
+        navApp = "";
+        navPackage = "";
+        navPrimary = "";
+        navSecondary = "";
+        navArrow = "";
+    }
+
     public static void clearRadar() {
         radarAlert = false;
         radarDetail = "";
