@@ -302,7 +302,10 @@ public class MediaBridgeService extends NotificationListenerService {
         }
         State.radarAlert = alert;
         State.radarLimitKmh = alert ? limit : 0;
-        State.radarDetail = cleanBrand(all);
+        // Sem alerta, status do app nao vira detalhe (nem marca duplicada):
+        // mostra so o limite da via, quando anunciado.
+        State.radarDetail = alert ? cleanBrand(all)
+                : (roadLimit > 0 ? "Limite da via: " + roadLimit + " km/h" : "");
         State.radarAtElapsed = SystemClock.elapsedRealtime();
     }
 
