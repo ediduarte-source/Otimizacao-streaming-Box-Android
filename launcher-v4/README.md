@@ -3,13 +3,15 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 406 · versionName 4.0.6
+- Pacote: `com.apm888.launcher.v4` · versionCode 407 · versionName 4.0.7
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
 ## Tela
 
-- **Barra de status**: relógio e data.
+- **Barra de status**: relógio, data e conectividade discreta à direita
+  (sinal LTE com barras/dBm, dados móveis desde o boot, GPS ±m), como
+  no launcher anterior.
 - **Coluna Música**: capa do álbum real da sessão (bitmap dos metadados
   ALBUM_ART/ART/DISPLAY_ICON, ou download da URI; fallback ícone do app
   fonte, sem símbolo genérico), título/artista, fonte (ícone + nome do
@@ -22,9 +24,9 @@ tela 1024x600, tema **preto**, layout inspirado na central JBL.
   ("radarbot" → "Radar", promoções gold/assinatura ignoradas) e placa
   circular branca de borda vermelha com o limite, só quando o alerta
   anuncia km/h entre 20 e 120, múltiplo de 10.
-- **Coluna central — Dados do carro**: velocidade GPS em km/h (vermelha
-  acima do limite anunciado), dados móveis desde o boot via TrafficStats
-  (ciclo dia 12, aviso em 2 GB) e bateria (volts / % / carregando).
+- **Coluna central — Velocidade**: só a velocidade GPS grande em km/h
+  (vermelha acima do limite anunciado; placa de limite ao lado quando o
+  radar anuncia). Sem bateria/dados/viagem no card.
 - **Coluna Navegação**: toque abre o Waze (`com.waze`).
 - **Dock inferior**: Início · Waze · Música (Apple Music > YouTube Music >
   Spotify) · grade **Apps** central em círculo branco · YouTube · slot do
@@ -90,3 +92,10 @@ local de dev no script; keystore fora do git). Saída:
   via atual por GPS/geocoder + rumo/velocidade e estado honesto
   "Sem rota ativa". Toque abre o app da rota (ou o Waze).
 - Acumula v4.0.4 + v4.0.5 (dock equidistante), ainda não instaladas.
+
+## v4.0.7 (01/01/2027)
+- Card de informação do carro simplificado a pedido do dono: só a
+  velocidade grande (placa de limite ao lado quando houver alerta).
+- Conectividade (sinal LTE, dados móveis, GPS) volta pra barra de
+  status superior, discreta com ícones, como no launcher anterior.
+- Acumula v4.0.4–v4.0.6, ainda não instaladas na box.

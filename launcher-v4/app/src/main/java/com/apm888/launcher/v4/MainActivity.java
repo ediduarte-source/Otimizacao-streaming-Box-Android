@@ -86,7 +86,8 @@ public class MainActivity extends Activity {
     private Button playButton;
     // Radar / carro
     private TextView radarStatus, radarDetail, plateView;
-    private TextView speedView, dataView, signalView, tripView;
+    private TextView speedView, carPlateView;
+    private TextView connView;
     // Navegacao
     private TextView navArrowView, navPrimaryView, navSecondaryView, navSourceView;
     private volatile String currentRoad = "";
@@ -221,7 +222,10 @@ public class MainActivity extends Activity {
 
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        bar.addView(text("APM888", 14, 0xFF888888, true));
+        // Conectividade discreta la em cima, como no launcher anterior:
+        // sinal LTE + dados moveis + GPS, com icones, sem poluir os cards.
+        connView = text("", 13, 0xFF999999, false);
+        bar.addView(connView);
         return bar;
     }
 
@@ -381,33 +385,35 @@ public class MainActivity extends Activity {
     }
 
     private View buildCarCard() {
+        // So a velocidade, grande e limpa (placa de limite ao lado quando
+        // o radar anuncia). Conectividade mora na barra de status.
         LinearLayout card = card();
-        card.addView(label("DADOS DO CARRO"));
+        card.addView(label("VELOCIDADE"));
+        View sp1 = new View(this);
+        card.addView(sp1, new LinearLayout.LayoutParams(1, 0, 1f));
         LinearLayout speedRow = new LinearLayout(this);
         speedRow.setOrientation(LinearLayout.HORIZONTAL);
-        speedRow.setGravity(Gravity.BOTTOM);
-        speedView = text("0", 46, Color.WHITE, true);
+        speedRow.setGravity(Gravity.CENTER);
+        speedView = text("0", 84, Color.WHITE, true);
         speedRow.addView(speedView);
-        TextView unit = text(" km/h", 18, 0xFFAAAAAA, false);
-        unit.setPadding(0, 0, 0, dp(10));
+        TextView unit = text(" km/h", 20, 0xFFAAAAAA, false);
+        unit.setPadding(0, dp(34), 0, 0);
         speedRow.addView(unit);
+        carPlateView = text("", 24, Color.BLACK, true);
+        carPlateView.setGravity(Gravity.CENTER);
+        GradientDrawable plate = new GradientDrawable();
+        plate.setShape(GradientDrawable.OVAL);
+        plate.setColor(Color.WHITE);
+        plate.setStroke(dp(7), 0xFFDD2222);
+        carPlateView.setBackground(plate);
+        carPlateView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams plateParams =
+                new LinearLayout.LayoutParams(dp(70), dp(70));
+        plateParams.leftMargin = dp(16);
+        speedRow.addView(carPlateView, plateParams);
         card.addView(speedRow);
-
-        dataView = text("", 15, 0xFFDDDDDD, false);
-        dataView.setMaxLines(1);
-        dataView.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(dataView);
-        card.addView(text("Desde o boot • ciclo dia 12 • aviso 2 GB", 13, 0xFF888888, false));
-        // Sem bateria (box ligada direto na fonte): sinal do chip + GPS +
-        // viagem, tudo medido de verdade na box.
-        signalView = text("", 15, 0xFFDDDDDD, false);
-        signalView.setMaxLines(1);
-        signalView.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(signalView);
-        tripView = text("", 15, 0xFFDDDDDD, false);
-        tripView.setMaxLines(1);
-        tripView.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(tripView);
+        View sp2 = new View(this);
+        card.addView(sp2, new LinearLayout.LayoutParams(1, 0, 1f));
         return card;
     }
 
@@ -699,41 +705,38 @@ public class MainActivity extends Activity {
         speedView.setText(String.valueOf(kmh));
         boolean over = State.radarLimitKmh > 0 && kmh > State.radarLimitKmh;
         speedView.setTextColor(over ? 0xFFFF4444 : Color.WHITE);
+        if (State.radarAlert && State.radarLimitKmh > 0) {
+            carPlateView.setText(String.valueOf(State.radarLimitKmh));
+            carPlateView.setVisibility(View.VISIBLE);
+        } else {
+            carPlateView.setVisibility(View.GONE);
+        }
+        tickConnectivity();
+    }
 
+    /** Barra de status: sinal LTE, dados moveis e GPS, discretos. */
+    private void tickConnectivity() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("\uD83D\uDCF6 ");
+        if (signalLevel >= 0) {
+            String[] bars = {"\u2581", "\u2581\u2582", "\u2581\u2582\u2584",
+                    "\u2581\u2582\u2584\u2586", "\u2581\u2582\u2584\u2586\u2588"};
+            sb.append(bars[Math.min(4, signalLevel)]).append(" ");
+        }
+        sb.append("LTE");
+        if (lteDbm != 0) sb.append(" ").append(lteDbm).append(" dBm");
         long rx = TrafficStats.getMobileRxBytes();
         long tx = TrafficStats.getMobileTxBytes();
-        if (rx == TrafficStats.UNSUPPORTED || tx == TrafficStats.UNSUPPORTED) {
-            dataView.setText("Dados móveis: indisponível");
-        } else {
-            long total = rx + tx;
-            dataView.setText("Dados móveis: " + fmtBytes(total));
-            dataView.setTextColor(total >= DATA_WARN_BYTES
-                    ? 0xFFFFCC66 : 0xFFDDDDDD);
-        }
-
-        StringBuilder sig = new StringBuilder();
-        if (lteDbm != 0) {
-            sig.append("Sinal LTE: ").append(lteDbm).append(" dBm");
-            if (signalLevel >= 0) sig.append(" (").append(signalLevel).append("/4)");
-        } else if (signalLevel >= 0) {
-            sig.append("Sinal do chip: ").append(signalLevel).append("/4");
-        } else {
-            sig.append("Sinal do chip: sem leitura");
+        if (rx != TrafficStats.UNSUPPORTED && tx != TrafficStats.UNSUPPORTED) {
+            sb.append("  \u2022  \u21C5 ").append(fmtBytes(rx + tx));
+            connView.setTextColor(rx + tx >= DATA_WARN_BYTES
+                    ? 0xFFFFCC66 : 0xFF999999);
         }
         if (gpsAccuracyM >= 0) {
-            sig.append(" • GPS ±").append(Math.round(gpsAccuracyM)).append(" m");
+            sb.append("  \u2022  \u25CE GPS \u00B1")
+                    .append(Math.round(gpsAccuracyM)).append(" m");
         }
-        if (!Double.isNaN(altitudeM)) {
-            sig.append(" • ").append(Math.round(altitudeM)).append(" m alt.");
-        }
-        signalView.setText(sig.toString());
-
-        long tripSec = (SystemClock.elapsedRealtime() - bootElapsed) / 1000;
-        tripView.setText("Viagem: "
-                + String.format(ptBr, "%.1f km", tripMeters / 1000.0)
-                + " • " + String.format(ptBr, "%d:%02d", tripSec / 3600,
-                        (tripSec % 3600) / 60)
-                + " desde o boot");
+        connView.setText(sb.toString());
     }
 
     private boolean notificationAccessGranted() {
