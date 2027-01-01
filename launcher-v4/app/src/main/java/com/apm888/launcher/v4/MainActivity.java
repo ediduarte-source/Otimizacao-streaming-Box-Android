@@ -561,8 +561,8 @@ public class MainActivity extends Activity {
     }
 
     private View buildCarCard() {
-        // So a velocidade, grande e limpa (placa de limite ao lado quando
-        // o radar anuncia). Conectividade mora na barra de status.
+        // So a velocidade, grande e limpa (placa do limite da via ao
+        // lado quando anunciado). Conectividade mora na barra de status.
         LinearLayout card = card();
         card.addView(label("VELOCIDADE"));
         View sp1 = new View(this);
@@ -1092,10 +1092,12 @@ public class MainActivity extends Activity {
 
         int kmh = (int) Math.round(speedKmh);
         speedView.setText(String.valueOf(kmh));
-        boolean over = State.radarLimitKmh > 0 && kmh > State.radarLimitKmh;
+        // Vermelho acima do limite da via (Waze/Maps/radar), branco abaixo.
+        int limit = State.effectiveLimitKmh();
+        boolean over = limit > 0 && kmh > limit;
         speedView.setTextColor(over ? 0xFFFF4444 : Color.WHITE);
-        if (State.radarAlert && State.radarLimitKmh > 0) {
-            carPlateView.setText(String.valueOf(State.radarLimitKmh));
+        if (limit > 0) {
+            carPlateView.setText(String.valueOf(limit));
             carPlateView.setVisibility(View.VISIBLE);
         } else {
             carPlateView.setVisibility(View.GONE);

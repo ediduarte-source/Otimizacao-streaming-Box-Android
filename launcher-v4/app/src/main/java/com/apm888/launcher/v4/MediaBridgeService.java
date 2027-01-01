@@ -40,6 +40,14 @@ public class MediaBridgeService extends NotificationListenerService {
     private static final String PKG_MAPS = "com.google.android.apps.maps";
     private static final Pattern LIMIT =
             Pattern.compile("(\\d{2,3})\\s*km\\s*/\\s*h", Pattern.CASE_INSENSITIVE);
+    /** Limite da via so com contexto explicito, pra nao confundir com
+     *  velocidade atual, distancia ou ETA anunciados na notificacao. */
+    private static final Pattern ROAD_LIMIT = Pattern.compile(
+            "(?i)(?:limite(?:\\s+de\\s+velocidade)?|velocidade\\s+m[aá]xima|"
+            + "speed\\s+limit|max(?:imum)?\\s+speed)\\D{0,16}(\\d{2,3})"
+            + "(?:\\s*km\\s*/\\s*h)?"
+            + "|(\\d{2,3})\\s*km\\s*/\\s*h\\D{0,16}"
+            + "(?:limite|m[aá]xima|speed\\s+limit)");
 
     private MediaSessionManager sessionManager;
     /** URI de capa ja buscada/buscando, para nao repetir download. */
@@ -279,14 +287,21 @@ public class MediaBridgeService extends NotificationListenerService {
         }
 
         int limit = extractLimit(all);
-        boolean alert = limit > 0
-                || lower.contains("alerta") || lower.contains("alert")
+        boolean alert = lower.contains("alerta") || lower.contains("alert")
                 || lower.contains("aproxim") || lower.contains("distância")
                 || lower.contains("distancia")
+                || lower.contains("radar fixo") || lower.contains("radar móvel")
+                || lower.contains("radar movel")
                 || lower.matches(".*\\b\\d+\\s*m\\b.*");
-
+        // Limite anunciado sem alerta = limite da via, nao alerta de radar.
+        int roadLimit = extractRoadLimit(all);
+        if (roadLimit == 0 && limit > 0 && !alert) roadLimit = limit;
+        if (roadLimit > 0) {
+            State.roadLimitKmh = roadLimit;
+            State.roadLimitAtElapsed = SystemClock.elapsedRealtime();
+        }
         State.radarAlert = alert;
-        State.radarLimitKmh = limit;
+        State.radarLimitKmh = alert ? limit : 0;
         State.radarDetail = cleanBrand(all);
         State.radarAtElapsed = SystemClock.elapsedRealtime();
     }
@@ -365,6 +380,17 @@ public class MediaBridgeService extends NotificationListenerService {
             active = false;
         }
 
+        String allNav = title + " " + titleBig + " " + text + " " + big
+                + " " + sub + " " + info + " " + summary + " " + lines
+                + " " + rvPrimary + " " + rvSecondary;
+        int roadLimit = extractRoadLimit(allNav);
+        if (roadLimit > 0) {
+            State.roadLimitKmh = roadLimit;
+            State.roadLimitAtElapsed = SystemClock.elapsedRealtime();
+        } else if (!active) {
+            State.roadLimitKmh = 0;
+            State.roadLimitAtElapsed = 0;
+        }
         State.navActive = active;
         State.navApp = appName;
         State.navPackage = pkg;
@@ -488,6 +514,19 @@ public class MediaBridgeService extends NotificationListenerService {
         Matcher m = LIMIT.matcher(text);
         while (m.find()) {
             int v = Integer.parseInt(m.group(1));
+            if (v >= 20 && v <= 120 && v % 10 == 0) return v;
+        }
+        return 0;
+    }
+
+    /** Limite da via com contexto explicito (20-120, multiplo de 10). */
+    static int extractRoadLimit(String text) {
+        if (text == null) return 0;
+        Matcher m = ROAD_LIMIT.matcher(text);
+        while (m.find()) {
+            String g = m.group(1) != null ? m.group(1) : m.group(2);
+            if (g == null) continue;
+            int v = Integer.parseInt(g);
             if (v >= 20 && v <= 120 && v % 10 == 0) return v;
         }
         return 0;

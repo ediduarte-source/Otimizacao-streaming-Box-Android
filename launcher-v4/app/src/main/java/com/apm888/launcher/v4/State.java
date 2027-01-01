@@ -102,6 +102,23 @@ public final class State {
     /** Seta derivada do texto da manobra (↑ ↰ ↱ ↩ ⤴...), ou "". */
     public static volatile String navArrow = "";
     public static volatile long navAtElapsed = 0;
+    /** Limite da via anunciado por Waze/Maps/radar (km/h) ou 0. */
+    public static volatile int roadLimitKmh = 0;
+    public static volatile long roadLimitAtElapsed = 0;
+
+    /** Limite vigente: menor entre via (fresco, 3 min) e radar em alerta. */
+    public static int effectiveLimitKmh() {
+        int limit = 0;
+        if (roadLimitKmh > 0 && roadLimitAtElapsed > 0
+                && SystemClock.elapsedRealtime() - roadLimitAtElapsed < 180000) {
+            limit = roadLimitKmh;
+        }
+        if (radarAlert && radarLimitKmh > 0
+                && (limit == 0 || radarLimitKmh < limit)) {
+            limit = radarLimitKmh;
+        }
+        return limit;
+    }
 
     public static void clearNav() {
         navActive = false;
@@ -110,6 +127,8 @@ public final class State {
         navPrimary = "";
         navSecondary = "";
         navArrow = "";
+        roadLimitKmh = 0;
+        roadLimitAtElapsed = 0;
     }
 
     public static void clearRadar() {
