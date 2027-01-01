@@ -352,6 +352,12 @@ public class MainActivity extends Activity {
 
         header.addView(texts, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        // Tocar na capa/titulo/fonte abre o app de musica atual.
+        header.setContentDescription("Abrir o app de música");
+        addTouchFeedback(header);
+        header.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentMusicApp(null); }
+        });
         card.addView(header);
 
         // Letra SEMPRE visivel: linha anterior / atual / proxima.
@@ -387,6 +393,11 @@ public class MainActivity extends Activity {
                 new ClipDrawable(trackFg, Gravity.LEFT, ClipDrawable.HORIZONTAL)});
         track.setId(0, android.R.id.background);
         track.setId(1, android.R.id.progress);
+        // Sem inset vertical o SeekBar estica a trilha pros 48dp inteiros
+        // (bloco cinza grosso sobre os comandos, visto na v4.1.2 real):
+        // inset de 21dp em cima/embaixo deixa a trilha fina (6dp) no meio.
+        track.setLayerInset(0, 0, dp(21), 0, dp(21));
+        track.setLayerInset(1, 0, dp(21), 0, dp(21));
         progress.setProgressDrawable(track);
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
@@ -643,8 +654,12 @@ public class MainActivity extends Activity {
         }), dockParams());
         String navPkg = dockFixed(PREF_DOCK_NAV, NAV_PKGS, PKG_WAZE);
         dock.addView(dockItem(navPkg, appLabel(navPkg), launchClick(navPkg)), dockParams());
-        String musicPkg = dockFixed(PREF_DOCK_MUSIC, MUSIC_PKGS, musicPackage());
-        dock.addView(dockItem(musicPkg, "Música", launchClick(musicPkg)), dockParams());
+        final String musicPkg = dockFixed(PREF_DOCK_MUSIC, MUSIC_PKGS, musicPackage());
+        // Icone de musica abre o app fonte atual (quem esta tocando);
+        // sem sessao, o app fixo configurado.
+        dock.addView(dockItem(musicPkg, "Música", new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentMusicApp(musicPkg); }
+        }), dockParams());
 
         // Grade Apps central, em circulo branco.
         TextView appsBtn = text("▦", 20, Color.BLACK, true);
@@ -1134,6 +1149,24 @@ public class MainActivity extends Activity {
         return new View.OnClickListener() {
             @Override public void onClick(View v) { launchPackage(pkg); }
         };
+    }
+
+    /**
+     * Abre o app de musica atual: fonte da sessao ativa, senao o ultimo
+     * app de midia salvo (retomada), senao o fallback (fixo da dock).
+     */
+    private void openCurrentMusicApp(String fallback) {
+        String pkg = State.mediaPackage;
+        if (pkg == null || pkg.length() == 0 || !isInstalled(pkg)) {
+            pkg = prefs().getString("resume_pkg", "");
+        }
+        if (pkg == null || pkg.length() == 0 || !isInstalled(pkg)) {
+            pkg = fallback;
+        }
+        if (pkg == null || pkg.length() == 0) {
+            pkg = dockFixed(PREF_DOCK_MUSIC, MUSIC_PKGS, musicPackage());
+        }
+        launchPackage(pkg);
     }
 
     /** Dois slots de recentes: historico em SharedPreferences. */
