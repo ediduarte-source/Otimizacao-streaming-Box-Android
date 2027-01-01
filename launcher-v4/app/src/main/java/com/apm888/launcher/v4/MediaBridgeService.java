@@ -75,6 +75,7 @@ public class MediaBridgeService extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
         super.onListenerConnected();
+        State.init(this);
         try {
             sessionManager = (MediaSessionManager)
                     getSystemService(Context.MEDIA_SESSION_SERVICE);
@@ -277,6 +278,8 @@ public class MediaBridgeService extends NotificationListenerService {
 
         boolean fromRadarApp = isRadarPackage(sbn.getPackageName());
         if (!fromRadarApp && !lower.contains("radar")) return;
+        // Fonte escolhida = Waze: notificacao do RadarBot nao alimenta o card.
+        if (State.radarFromWaze()) return;
 
         // Promocoes nao sao alerta: gold, assinatura, ofertas etc.
         if (lower.contains("gold") || lower.contains("assinatura")
@@ -296,10 +299,8 @@ public class MediaBridgeService extends NotificationListenerService {
         // Limite anunciado sem alerta = limite da via, nao alerta de radar.
         int roadLimit = extractRoadLimit(all);
         if (roadLimit == 0 && limit > 0 && !alert) roadLimit = limit;
-        if (roadLimit > 0) {
-            State.roadLimitKmh = roadLimit;
-            State.roadLimitAtElapsed = SystemClock.elapsedRealtime();
-        }
+        if (roadLimit > 0) State.pushRoadLimit(roadLimit, "radar-notif");
+        if (alert && limit > 0) State.pushRoadLimit(limit, "radar-alerta");
         State.radarAlert = alert;
         State.radarLimitKmh = alert ? limit : 0;
         // Sem alerta, status do app nao vira detalhe (nem marca duplicada):
@@ -395,13 +396,24 @@ public class MediaBridgeService extends NotificationListenerService {
                 + " " + sub + " " + info + " " + summary + " " + lines
                 + " " + rvPrimary + " " + rvSecondary;
         int roadLimit = extractRoadLimit(allNav);
-        if (roadLimit > 0) {
-            State.roadLimitKmh = roadLimit;
-            State.roadLimitAtElapsed = SystemClock.elapsedRealtime();
-        } else if (!active) {
-            State.roadLimitKmh = 0;
-            State.roadLimitAtElapsed = 0;
+        if (roadLimit > 0) State.pushRoadLimit(roadLimit, "nav-notif");
+        // Fonte = Waze: alerta de radar/policia da notificacao de navegacao.
+        if (State.radarFromWaze()) {
+            String lowNav = allNav.toLowerCase(Locale.US);
+            boolean radarAlert = lowNav.contains("radar")
+                    || lowNav.contains("polícia") || lowNav.contains("policia")
+                    || lowNav.contains("police") || lowNav.contains("câmera")
+                    || lowNav.contains("camera");
+            if (radarAlert) {
+                int lim = extractLimit(allNav);
+                State.radarAlert = true;
+                State.radarLimitKmh = lim;
+                State.radarDetail = cleanBrand(allNav.trim());
+                State.radarAtElapsed = SystemClock.elapsedRealtime();
+                if (lim > 0) State.pushRoadLimit(lim, "waze-alerta");
+            }
         }
+        // Sem limite na notificacao nao apaga o ultimo valido (TTL 15 min).
         State.navActive = active;
         State.navApp = appName;
         State.navPackage = pkg;

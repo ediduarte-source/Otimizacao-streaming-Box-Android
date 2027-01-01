@@ -49,6 +49,7 @@ public class NavAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        State.init(this);
         Log.i(TAG, "NAV_A11Y_CONNECTED servico de leitura de manobra ativo");
     }
 
@@ -59,7 +60,12 @@ public class NavAccessibilityService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
         String pkg = event.getPackageName().toString();
-        if (!PKG_WAZE.equals(pkg) && !PKG_MAPS.equals(pkg)) return;
+        // Botao flutuante: sabe qual app esta em primeiro plano.
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            FloatingHomeService.setForeground(pkg);
+        }
+        boolean radar = pkg.toLowerCase(Locale.ROOT).contains("radarbot");
+        if (!PKG_WAZE.equals(pkg) && !PKG_MAPS.equals(pkg) && !radar) return;
         capture(pkg, false);
         // A arvore pode popular logo apos a troca de janela: revarre 1x.
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -82,6 +88,22 @@ public class NavAccessibilityService extends AccessibilityService {
         } catch (Throwable ignored) {
         } finally {
             safeRecycle(root);
+        }
+
+        // Placa de limite da tela (Waze/Maps/RadarBot): persiste 15 min.
+        if (res.limitKmh > 0) {
+            State.pushRoadLimit(res.limitKmh, "tela:" + pkg);
+            Log.i(TAG, "LIMIT_CAPTURE pkg=" + pkg + " kmh=" + res.limitKmh);
+        }
+        if (pkg.toLowerCase(Locale.ROOT).contains("radarbot")) return;
+        // Fonte = Waze: alerta de radar/policia lido da tela dele.
+        if (State.radarFromWaze() && res.radarText != null) {
+            State.radarAlert = true;
+            State.radarDetail = res.radarText
+                    + (res.distance != null ? " • " + res.distance : "");
+            if (res.limitKmh > 0) State.radarLimitKmh = res.limitKmh;
+            State.radarAtElapsed = SystemClock.elapsedRealtime();
+            Log.i(TAG, "RADAR_CAPTURE pkg=" + pkg + " text=" + res.radarText);
         }
 
         String maneuver = res.maneuver != null ? res.maneuver : res.street;
@@ -128,13 +150,17 @@ public class NavAccessibilityService extends AccessibilityService {
         String distance = null;      // ex.: "300 m", "1,2 km"
         String eta = null;           // ex.: "12 min", "1 h 5 min"
         String arrival = null;       // ex.: "14:30"
+        int limitKmh = 0;            // placa de limite da via na tela
+        String radarText = null;     // alerta radar/policia na tela (Waze)
     }
 
     private void traverse(AccessibilityNodeInfo node, int depth, NavScan out) {
         if (node == null || depth > MAX_DEPTH) return;
         String id = safeLower(node.getViewIdResourceName());
-        consider(textOf(node.getText()), id, false, out);
-        consider(textOf(node.getContentDescription()), id, true, out);
+        android.graphics.Rect b = new android.graphics.Rect();
+        try { node.getBoundsInScreen(b); } catch (Throwable ignored) { }
+        consider(textOf(node.getText()), id, false, out, b);
+        consider(textOf(node.getContentDescription()), id, true, out, b);
         int count = node.getChildCount();
         for (int i = 0; i < count; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
@@ -145,13 +171,49 @@ public class NavAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void consider(String raw, String id, boolean isDesc, NavScan out) {
+    private void consider(String raw, String id, boolean isDesc, NavScan out,
+                          android.graphics.Rect bounds) {
         if (raw == null) return;
         String s = raw.trim().replace('\n', ' ');
         if (s.length() < 2 || s.length() > 90) return;
         String low = s.toLowerCase(Locale.ROOT);
 
         if (isIdleText(low)) return;
+
+        if (out.radarText == null && (low.contains("radar")
+                || low.contains("polícia") || low.contains("policia")
+                || low.contains("police") || low.contains("câmera de")
+                || low.contains("camera de"))) {
+            out.radarText = s;
+        }
+
+        // Placa de limite: numero puro ou "60 km/h" em no de limite/
+        // velocidade (viewId ou descricao), nunca velocidade atual solta.
+        if (out.limitKmh == 0) {
+            boolean limitNode = id.contains("speed_limit")
+                    || id.contains("speedlimit") || id.contains("limit")
+                    || id.contains("max_speed") || id.contains("maxspeed")
+                    || low.contains("limite") || low.contains("speed limit")
+                    || low.contains("velocidade máxima")
+                    || low.contains("velocidade maxima");
+            java.util.regex.Matcher lm = java.util.regex.Pattern
+                    .compile("^(?:limite\\D{0,16})?(\\d{2,3})(?:\\s*km\\s*/\\s*h)?$")
+                    .matcher(low);
+            // Placa pequena e quadrada com numero puro (sinal do Waze),
+            // distinta do velocimetro grande.
+            boolean smallSign = bounds != null && bounds.width() > 0
+                    && bounds.width() <= 90 && bounds.height() <= 90
+                    && Math.abs(bounds.width() - bounds.height()) <= 30;
+            if ((limitNode || smallSign) && lm.matches()
+                    && !id.contains("current") && !id.contains("speedometer")) {
+                int v = Integer.parseInt(lm.group(1));
+                if (v >= 20 && v <= 120 && v % 10 == 0) out.limitKmh = v;
+            } else if (limitNode) {
+                int v = MediaBridgeService.extractRoadLimit(s);
+                if (v > 0) out.limitKmh = v;
+            }
+            if (out.limitKmh > 0) return;
+        }
 
         // ETA / duracao restante.
         if (out.eta == null && (id.contains("eta") || id.contains("duration")

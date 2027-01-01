@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 419 · versionName 4.1.9
+- Pacote: `com.apm888.launcher.v4` · versionCode 421 · versionName 4.2.1
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -22,7 +22,7 @@ tela 1024x600, tema **preto**, layout inspirado na central JBL.
 - **Coluna central — Radar** (sem marca): status "Sem alerta" /
   "ALERTA DE RADAR", detalhe da notificação com a marca removida
   ("radarbot" → "Radar", promoções gold/assinatura ignoradas) e placa
-  circular branca de borda vermelha com o limite, só quando o alerta
+  circular preta de borda vermelha, numero branco com o limite, só quando o alerta
   anuncia km/h entre 20 e 120, múltiplo de 10.
 - **Coluna central — Velocidade**: só a velocidade GPS grande em km/h
   (vermelha acima do limite anunciado; placa de limite ao lado quando o
@@ -227,3 +227,22 @@ local de dev no script; keystore fora do git). Saída:
   (`NAV_CAPTURE` / `NAV_SCAN_NO_ROUTE`). Serviço habilitado via
   `settings secure enabled_accessibility_services` preservando os
   existentes (tinker + v3 RadarDismiss).
+
+## v4.2.0 (01/01/2027)
+- Manobra de navegação (v4.1.9) + botão flutuante "Ed" sobre outros
+  apps (um toque volta pra tela inicial, arrastar muda de lugar) +
+  limite de velocidade lido da placa na tela do Waze/Maps e do
+  RadarBot via acessibilidade, último limite válido persistido por
+  15 min + fonte dos radares configurável (Waze ou RadarBot) nas
+  Configurações, clique no card abre o app da fonte.
+- Compilada, não instalada (box offline; nela seguia a v4.1.8).
+
+## v4.2.1 (01/01/2027)
+- Limites de velocidade com fundo preto (pedido dele): mini-card do
+  limite ao lado da velocidade e placa circular do card Radar agora
+  têm fundo preto, borda vermelha mantida e número branco legível;
+  acima do limite o número fica vermelho vivo. Sem limite anunciado
+  segue o "--" discreto.
+- Acumula a v4.2.0, ainda não instalada (box offline). Instalar por
+  cima quando conectar, conceder overlay e habilitar o serviço de
+  acessibilidade de navegação preservando os existentes.

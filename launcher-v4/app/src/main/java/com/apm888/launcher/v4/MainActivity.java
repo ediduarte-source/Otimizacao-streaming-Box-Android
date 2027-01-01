@@ -180,17 +180,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        State.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(buildUi());
         startLocation();
         startSignalListener();
         // Midia sempre executa de onde parou ao iniciar (1x por boot).
         ResumeMedia.scheduleOnHomeStart(this);
+        // Botao flutuante: um toque sobre outro app volta pra home.
+        FloatingHomeService.startIfAllowed(this);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        FloatingHomeService.setForeground(getPackageName());
         hideSystemUi();
         refreshLastAppSlot();
         handler.removeCallbacks(ticker);
@@ -526,13 +530,14 @@ public class MainActivity extends Activity {
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Placa de limite: circulo branco, borda vermelha; so aparece
-        // quando o alerta anuncia limite em km/h.
-        plateView = text("", 26, Color.BLACK, true);
+        // Placa de limite: circulo preto, borda vermelha, numero branco
+        // (pedido dele: limites com fundo preto); so aparece quando o
+        // alerta anuncia limite em km/h.
+        plateView = text("", 26, Color.WHITE, true);
         plateView.setGravity(Gravity.CENTER);
         GradientDrawable plate = new GradientDrawable();
         plate.setShape(GradientDrawable.OVAL);
-        plate.setColor(Color.WHITE);
+        plate.setColor(Color.BLACK);
         plate.setStroke(dp(7), 0xFFDD2222);
         plateView.setBackground(plate);
         plateView.setVisibility(View.GONE);
@@ -548,7 +553,9 @@ public class MainActivity extends Activity {
         addTouchFeedback(card);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                launchPackage(resolveRadarPackage());
+                // Clique abre o app da fonte escolhida nas Configuracoes.
+                launchPackage(State.radarFromWaze()
+                        ? PKG_WAZE : resolveRadarPackage());
             }
         });
         return card;
@@ -928,6 +935,15 @@ public class MainActivity extends Activity {
                         openSettings();
                     }
                 }));
+        list.addView(settingsRow("Fonte dos radares",
+                State.radarFromWaze() ? "Waze" : "RadarBot",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        State.setRadarSource(MainActivity.this,
+                                State.radarFromWaze() ? "radarbot" : "waze");
+                        openSettings();
+                    }
+                }));
         list.addView(text("Toque numa opção para trocar. Tudo fica salvo.",
                 13, 0xFF9A9A9A, false));
         settingsOverlay.setVisibility(View.VISIBLE);
@@ -1123,7 +1139,11 @@ public class MainActivity extends Activity {
             radarStatus.setTextColor(0xFF66DD88);
             setCardStroke(radarCard, 0xFF2A2A2A, 1);
         }
-        radarDetail.setText(State.radarDetail == null ? "" : State.radarDetail);
+        String detail = State.radarDetail == null ? "" : State.radarDetail;
+        if (detail.isEmpty()) {
+            detail = "Fonte: " + (State.radarFromWaze() ? "Waze" : "RadarBot");
+        }
+        radarDetail.setText(detail);
         if (State.radarAlert && State.radarLimitKmh > 0) {
             plateView.setText(String.valueOf(State.radarLimitKmh));
             plateView.setVisibility(View.VISIBLE);
@@ -1137,18 +1157,19 @@ public class MainActivity extends Activity {
         int limit = State.effectiveLimitKmh();
         boolean over = limit > 0 && kmh > limit;
         speedView.setTextColor(over ? 0xFFFF4444 : Color.WHITE);
-        // Mini-card do limite acima do km/h: branco com borda vermelha
-        // (placa) quando conhecido; escuro e discreto com "--" sem
-        // limite anunciado. Acima do limite, numero em vermelho.
+        // Mini-card do limite acima do km/h: fundo preto com borda
+        // vermelha e numero branco quando conhecido (pedido dele);
+        // escuro e discreto com "--" sem limite anunciado. Acima do
+        // limite, numero em vermelho vivo.
         View limitCard = (View) carPlateView.getTag();
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(10));
         if (limit > 0) {
-            bg.setColor(Color.WHITE);
+            bg.setColor(Color.BLACK);
             bg.setStroke(dp(3), 0xFFDD2222);
             carPlateView.setText(String.valueOf(limit));
-            carPlateView.setTextColor(over ? 0xFFDD2222 : Color.BLACK);
-            carLimitLabel.setTextColor(0xFF666666);
+            carPlateView.setTextColor(over ? 0xFFFF4444 : Color.WHITE);
+            carLimitLabel.setTextColor(0xFFBBBBBB);
         } else {
             bg.setColor(0xFF1A1A1A);
             bg.setStroke(dp(1), 0xFF333333);

@@ -17,5 +17,6 @@ public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         Log.i(TAG, "Boot concluido: " + (intent == null ? "?" : intent.getAction()));
+        FloatingHomeService.startIfAllowed(context);
     }
 }

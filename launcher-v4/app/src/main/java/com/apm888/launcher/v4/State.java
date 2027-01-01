@@ -1,5 +1,7 @@
 package com.apm888.launcher.v4;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
@@ -29,6 +31,22 @@ public final class State {
 
     /** Controller da sessao ativa, para os controles de transporte. */
     public static volatile MediaController controller = null;
+
+    // ---- Fonte dos radares (Configuracoes): "waze" ou "radarbot" ----
+    public static volatile String radarSource = "radarbot";
+
+    public static boolean radarFromWaze() { return "waze".equals(radarSource); }
+
+    public static void setRadarSource(Context ctx, String source) {
+        radarSource = "waze".equals(source) ? "waze" : "radarbot";
+        clearRadar();
+        if (ctx != null) {
+            try {
+                ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+                        .edit().putString("radar_source", radarSource).apply();
+            } catch (Throwable ignored) { }
+        }
+    }
 
     // ---- Radar (sem marca: detalhe ja vem limpo do servico) ----
     public static volatile boolean radarAlert = false;
@@ -152,12 +170,64 @@ public final class State {
     /** Limite da via anunciado por Waze/Maps/radar (km/h) ou 0. */
     public static volatile int roadLimitKmh = 0;
     public static volatile long roadLimitAtElapsed = 0;
+    public static volatile String roadLimitSource = "";
+    /** Ultimo limite valido vale 15 min sem fonte nova, depois '--'. */
+    public static final long ROAD_LIMIT_TTL_MS = 15L * 60L * 1000L;
+    private static volatile Context appContext = null;
 
-    /** Limite vigente: menor entre via (fresco, 3 min) e radar em alerta. */
+    /** Carrega o ultimo limite persistido (se ainda dentro do TTL). */
+    public static void init(Context ctx) {
+        if (ctx == null) return;
+        appContext = ctx.getApplicationContext();
+        try {
+            String src = appContext.getSharedPreferences(
+                    "launcher", Context.MODE_PRIVATE)
+                    .getString("radar_source", "radarbot");
+            radarSource = "waze".equals(src) ? "waze" : "radarbot";
+        } catch (Throwable ignored) { }
+        try {
+            SharedPreferences p = appContext.getSharedPreferences(
+                    "road_limit", Context.MODE_PRIVATE);
+            int v = p.getInt("kmh", 0);
+            long wall = p.getLong("wall", 0);
+            long age = System.currentTimeMillis() - wall;
+            if (v >= 20 && v <= 120 && v % 10 == 0
+                    && wall > 0 && age >= 0 && age < ROAD_LIMIT_TTL_MS) {
+                roadLimitKmh = v;
+                roadLimitSource = p.getString("source", "");
+                roadLimitAtElapsed = SystemClock.elapsedRealtime() - age;
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Registra limite valido de qualquer fonte e persiste. */
+    public static void pushRoadLimit(int kmh, String source) {
+        if (kmh < 20 || kmh > 120 || kmh % 10 != 0) return;
+        // So a fonte escolhida alimenta o limite do card/mini-card.
+        String s = source == null ? "" : source.toLowerCase(java.util.Locale.ROOT);
+        boolean fromRadar = s.contains("radar");
+        if (fromRadar && radarFromWaze()) return;
+        if (!fromRadar && !radarFromWaze()) return;
+        roadLimitKmh = kmh;
+        roadLimitSource = source != null ? source : "";
+        roadLimitAtElapsed = SystemClock.elapsedRealtime();
+        Context ctx = appContext;
+        if (ctx != null) {
+            try {
+                ctx.getSharedPreferences("road_limit", Context.MODE_PRIVATE)
+                        .edit().putInt("kmh", kmh)
+                        .putString("source", roadLimitSource)
+                        .putLong("wall", System.currentTimeMillis()).apply();
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    /** Limite vigente: menor entre via (fresco, 15 min) e radar em alerta. */
     public static int effectiveLimitKmh() {
         int limit = 0;
         if (roadLimitKmh > 0 && roadLimitAtElapsed > 0
-                && SystemClock.elapsedRealtime() - roadLimitAtElapsed < 180000) {
+                && SystemClock.elapsedRealtime() - roadLimitAtElapsed
+                        < ROAD_LIMIT_TTL_MS) {
             limit = roadLimitKmh;
         }
         if (radarAlert && radarLimitKmh > 0
@@ -178,8 +248,7 @@ public final class State {
         navEta = null;
         navFromAccessibility = false;
         externalNavAtElapsed = 0;
-        roadLimitKmh = 0;
-        roadLimitAtElapsed = 0;
+        // Limite da via NAO apaga junto: vale ate o TTL de 15 min.
     }
 
     public static void clearRadar() {
