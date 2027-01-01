@@ -220,20 +220,20 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16), dp(4), dp(16), dp(2));
+        bar.setPadding(dp(16), dp(6), dp(16), dp(4));
 
-        clockView = text("--:--", 25, Color.WHITE, true);
+        clockView = text("--:--", 24, Color.WHITE, true);
         bar.addView(clockView);
-        dateView = text("", 14, 0xFFAAAAAA, false);
+        dateView = text("", 13, 0xFFAAAAAA, false);
         LinearLayout.LayoutParams dp2 = wrap();
-        dp2.leftMargin = dp(14);
+        dp2.leftMargin = dp(12);
         bar.addView(dateView, dp2);
 
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         // Conectividade discreta la em cima, como no launcher anterior:
         // sinal LTE + dados moveis + GPS, com icones, sem poluir os cards.
-        connView = text("", 13, 0xFF999999, false);
+        connView = text("", 12, 0xFF999999, false);
         bar.addView(connView);
         return bar;
     }
@@ -241,19 +241,21 @@ public class MainActivity extends Activity {
     private View buildColumns() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(8), dp(4), dp(8), dp(4));
+        row.setPadding(dp(12), dp(6), dp(12), dp(6));
 
-        row.addView(buildMusicCard(), colParams(1.15f));
+        row.addView(buildMusicCard(), colParams(1.22f));
 
         LinearLayout middle = new LinearLayout(this);
         middle.setOrientation(LinearLayout.VERTICAL);
-        middle.addView(buildRadarCard(), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.9f));
+        LinearLayout.LayoutParams radarParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.92f);
+        radarParams.bottomMargin = dp(8);
+        middle.addView(buildRadarCard(), radarParams);
         middle.addView(buildCarCard(), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.15f));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.08f));
         row.addView(middle, colParams(1f));
 
-        row.addView(buildNavCard(), colParams(0.8f));
+        row.addView(buildNavCard(), colParams(0.92f));
         return row;
     }
 
@@ -274,17 +276,17 @@ public class MainActivity extends Activity {
         artworkView.setBackground(artBg);
         artworkView.setClipToOutline(true);
         LinearLayout.LayoutParams artParams =
-                new LinearLayout.LayoutParams(dp(84), dp(84));
+                new LinearLayout.LayoutParams(dp(76), dp(76));
         artParams.rightMargin = dp(12);
         header.addView(artworkView, artParams);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        titleView = text("Nenhuma música tocando", 23, Color.WHITE, true);
+        titleView = text("Nenhuma música tocando", 21, Color.WHITE, true);
         titleView.setMaxLines(2);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(titleView);
-        artistView = text("", 17, 0xFFBBBBBB, false);
+        artistView = text("", 16, 0xFFBBBBBB, false);
         artistView.setMaxLines(1);
         artistView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(artistView);
@@ -295,10 +297,10 @@ public class MainActivity extends Activity {
         sourceRow.setGravity(Gravity.CENTER_VERTICAL);
         sourceIconView = new ImageView(this);
         LinearLayout.LayoutParams srcIconParams =
-                new LinearLayout.LayoutParams(dp(20), dp(20));
+                new LinearLayout.LayoutParams(dp(18), dp(18));
         srcIconParams.rightMargin = dp(6);
         sourceRow.addView(sourceIconView, srcIconParams);
-        sourceView = text("", 15, 0xFF999999, false);
+        sourceView = text("", 14, 0xFF999999, false);
         sourceView.setMaxLines(1);
         sourceView.setEllipsize(TextUtils.TruncateAt.END);
         sourceRow.addView(sourceView);
@@ -311,11 +313,11 @@ public class MainActivity extends Activity {
         card.addView(header);
 
         // Letra SEMPRE visivel: linha anterior / atual / proxima.
-        lyricPrev = lyricLine(17, 0xFF777777, false);
-        lyricNow = lyricLine(21, Color.WHITE, true);
-        lyricNext = lyricLine(17, 0xFF777777, false);
+        lyricPrev = lyricLine(16, 0xFF777777, false);
+        lyricNow = lyricLine(20, Color.WHITE, true);
+        lyricNext = lyricLine(16, 0xFF777777, false);
         LinearLayout.LayoutParams lp = wrap();
-        lp.topMargin = dp(14);
+        lp.topMargin = dp(16);
         card.addView(lyricPrev, lp);
         card.addView(lyricNow);
         card.addView(lyricNext);
@@ -326,8 +328,8 @@ public class MainActivity extends Activity {
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);
         card.addView(progress, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
-        timeView = text("0:00 / 0:00", 14, 0xFFAAAAAA, false);
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(6)));
+        timeView = text("0:00 / 0:00", 13, 0xFFAAAAAA, false);
         card.addView(timeView);
 
         LinearLayout controls = new LinearLayout(this);
@@ -365,9 +367,9 @@ public class MainActivity extends Activity {
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        radarStatus = text("Sem alerta", 25, 0xFF66DD88, true);
+        radarStatus = text("Sem alerta", 24, 0xFF66DD88, true);
         texts.addView(radarStatus);
-        radarDetail = text("", 16, 0xFFBBBBBB, false);
+        radarDetail = text("", 15, 0xFFBBBBBB, false);
         radarDetail.setMaxLines(3);
         radarDetail.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(radarDetail);
@@ -384,7 +386,7 @@ public class MainActivity extends Activity {
         plate.setStroke(dp(7), 0xFFDD2222);
         plateView.setBackground(plate);
         plateView.setVisibility(View.GONE);
-        row.addView(plateView, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        row.addView(plateView, new LinearLayout.LayoutParams(dp(72), dp(72)));
         View sp1 = new View(this);
         card.addView(sp1, new LinearLayout.LayoutParams(1, 0, 1f));
         card.addView(row);
@@ -403,10 +405,10 @@ public class MainActivity extends Activity {
         LinearLayout speedRow = new LinearLayout(this);
         speedRow.setOrientation(LinearLayout.HORIZONTAL);
         speedRow.setGravity(Gravity.CENTER);
-        speedView = text("0", 84, Color.WHITE, true);
+        speedView = text("0", 76, Color.WHITE, true);
         speedRow.addView(speedView);
-        TextView unit = text(" km/h", 20, 0xFFAAAAAA, false);
-        unit.setPadding(0, dp(34), 0, 0);
+        TextView unit = text(" km/h", 18, 0xFFAAAAAA, false);
+        unit.setPadding(0, dp(30), 0, 0);
         speedRow.addView(unit);
         carPlateView = text("", 24, Color.BLACK, true);
         carPlateView.setGravity(Gravity.CENTER);
@@ -417,8 +419,8 @@ public class MainActivity extends Activity {
         carPlateView.setBackground(plate);
         carPlateView.setVisibility(View.GONE);
         LinearLayout.LayoutParams plateParams =
-                new LinearLayout.LayoutParams(dp(70), dp(70));
-        plateParams.leftMargin = dp(16);
+                new LinearLayout.LayoutParams(dp(64), dp(64));
+        plateParams.leftMargin = dp(14);
         speedRow.addView(carPlateView, plateParams);
         card.addView(speedRow);
         View sp2 = new View(this);
@@ -433,15 +435,15 @@ public class MainActivity extends Activity {
         card.addView(navSp1, new LinearLayout.LayoutParams(1, 0, 1f));
         // Dados reais de navegacao, sem logo grande: seta da manobra,
         // via/manobra anunciada e ETA/distancia (notificacao Waze/Maps).
-        navArrowView = text("\u2191", 54, Color.WHITE, true);
+        navArrowView = text("\u2191", 48, Color.WHITE, true);
         navArrowView.setGravity(Gravity.CENTER);
         card.addView(navArrowView);
-        navPrimaryView = text("Sem rota ativa", 22, Color.WHITE, true);
+        navPrimaryView = text("Sem rota ativa", 21, Color.WHITE, true);
         navPrimaryView.setGravity(Gravity.CENTER);
         navPrimaryView.setMaxLines(3);
         navPrimaryView.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(navPrimaryView);
-        navSecondaryView = text("", 16, 0xFFBBBBBB, false);
+        navSecondaryView = text("", 15, 0xFFBBBBBB, false);
         navSecondaryView.setGravity(Gravity.CENTER);
         navSecondaryView.setMaxLines(3);
         navSecondaryView.setEllipsize(TextUtils.TruncateAt.END);
@@ -526,7 +528,7 @@ public class MainActivity extends Activity {
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER_VERTICAL);
         dock.setBackgroundColor(0xFF0A0A0A);
-        dock.setPadding(dp(10), dp(2), dp(10), dp(3));
+        dock.setPadding(dp(12), dp(6), dp(12), dp(6));
 
         dock.addView(dockItem(null, "Início", new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -539,7 +541,7 @@ public class MainActivity extends Activity {
         }), dockParams());
 
         // Grade Apps central, em circulo branco.
-        TextView appsBtn = text("▦", 24, Color.BLACK, true);
+        TextView appsBtn = text("▦", 20, Color.BLACK, true);
         appsBtn.setGravity(Gravity.CENTER);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
@@ -554,7 +556,12 @@ public class MainActivity extends Activity {
         LinearLayout appsSlot = new LinearLayout(this);
         appsSlot.setOrientation(LinearLayout.VERTICAL);
         appsSlot.setGravity(Gravity.CENTER);
-        appsSlot.addView(appsBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        appsSlot.addView(appsBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView appsLabel = text("Apps", 11, Color.WHITE, false);
+        appsLabel.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams appsLabelParams = wrap();
+        appsLabelParams.topMargin = dp(2);
+        appsSlot.addView(appsLabel, appsLabelParams);
         dock.addView(appsSlot, dockParams());
 
         dock.addView(dockItem(PKG_YOUTUBE, "YouTube", launchClick(PKG_YOUTUBE)),
@@ -570,12 +577,12 @@ public class MainActivity extends Activity {
         LinearLayout overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setBackgroundColor(0xF2000000);
-        overlay.setPadding(dp(18), dp(12), dp(18), dp(12));
+        overlay.setPadding(dp(16), dp(12), dp(16), dp(12));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(text("Apps", 26, Color.WHITE, true),
+        header.addView(text("Apps", 24, Color.WHITE, true),
                 new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Button close = new Button(this);
@@ -886,12 +893,14 @@ public class MainActivity extends Activity {
         Drawable d = appIcon(pkg);
         if (d != null) icon.setImageDrawable(d);
         applyDockMonochrome(icon);
-        slot.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        slot.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView label = text(appLabel(pkg), 11, Color.WHITE, false);
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(1);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        slot.addView(label);
+        LinearLayout.LayoutParams labelParams = wrap();
+        labelParams.topMargin = dp(2);
+        slot.addView(label, labelParams);
         slot.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 recordRecentApp(pkg);
@@ -921,12 +930,12 @@ public class MainActivity extends Activity {
             LinearLayout cell = new LinearLayout(this);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER);
-            cell.setPadding(dp(6), dp(10), dp(6), dp(10));
+            cell.setPadding(dp(6), dp(8), dp(6), dp(8));
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(info.loadIcon(pm));
-            cell.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            cell.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
             TextView label = text(String.valueOf(info.loadLabel(pm)),
-                    13, Color.WHITE, false);
+                    12, Color.WHITE, false);
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(2);
             label.setEllipsize(TextUtils.TruncateAt.END);
@@ -964,7 +973,7 @@ public class MainActivity extends Activity {
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(d);
             applyDockMonochrome(icon);
-            item.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            item.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
         } else {
             // Inicio: inicial do dono, "Ed" (de Edicarlos), no lugar do "A".
             TextView ed = text("Ed", 16, Color.WHITE, true);
@@ -973,11 +982,13 @@ public class MainActivity extends Activity {
             bg.setShape(GradientDrawable.OVAL);
             bg.setColor(0xFF222222);
             ed.setBackground(bg);
-            item.addView(ed, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            item.addView(ed, new LinearLayout.LayoutParams(dp(36), dp(36)));
         }
         TextView label = text(labelText, 11, Color.WHITE, false);
         label.setGravity(Gravity.CENTER);
-        item.addView(label);
+        LinearLayout.LayoutParams labelParams = wrap();
+        labelParams.topMargin = dp(2);
+        item.addView(label, labelParams);
         item.setOnClickListener(click);
         return item;
     }
@@ -1085,19 +1096,18 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xFF111111);
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(16));
         card.setBackground(bg);
-        card.setPadding(dp(14), dp(10), dp(14), dp(10));
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.MATCH_PARENT);
-        p.bottomMargin = dp(6);
         card.setLayoutParams(p);
         return card;
     }
 
     private TextView label(String s) {
-        TextView t = text(s, 13, 0xFF888888, true);
+        TextView t = text(s, 12, 0xFF888888, true);
         t.setLetterSpacing(0.15f);
         return t;
     }
@@ -1122,9 +1132,9 @@ public class MainActivity extends Activity {
     private Button transportButton(String glyph, final long action) {
         Button b = new Button(this);
         b.setText(glyph);
-        b.setTextSize(26);
-        b.setMinWidth(dp(72));
-        b.setMinHeight(dp(52));
+        b.setTextSize(24);
+        b.setMinWidth(dp(64));
+        b.setMinHeight(dp(44));
         b.setTextColor(Color.WHITE);
         b.setBackgroundColor(Color.TRANSPARENT);
         b.setOnClickListener(new View.OnClickListener() {

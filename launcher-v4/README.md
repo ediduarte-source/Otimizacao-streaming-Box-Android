@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 409 · versionName 4.0.9
+- Pacote: `com.apm888.launcher.v4` · versionCode 410 · versionName 4.1.0
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -120,4 +120,20 @@ local de dev no script; keystore fora do git). Saída:
   segundo slot, e tocar num slot o promove a mais recente.
 - Ícones da dock seguem em preto e branco.
 - Acumula v4.0.4–v4.0.8, ainda não instaladas na box (offline;
+  v4.0.3 rodando como HOME). Instalar por cima quando conectar.
+
+## v4.1.0 (01/01/2027)
+- Distribuição proporcional e organizada a pedido do dono: grade única
+  de respiros (margem externa 16dp alinhada entre status/cards/dock,
+  vãos de 8dp entre colunas e entre Radar/Velocidade), colunas
+  reequilibradas (Música 1,22 · centro 1,0 · Navegação 0,92), cards com
+  padding/raio uniformes (16/12dp, raio 16dp) e fim do desalinhamento
+  inferior dos cards centrais.
+- Tipografia recalibrada numa escala só (rótulos 12sp, títulos 21–24sp,
+  velocidade 76sp, seta de navegação 48sp) e capa 76dp, sem vazios nem
+  apertos na área útil real (~803×470dp).
+- Dock de 7 itens equidistantes com caixas de ícone iguais (36dp,
+  inclusive o círculo Apps, agora também com rótulo "Apps") e linhas de
+  base dos rótulos alinhadas; Apps segue no centro exato, P&B mantido.
+- Acumula v4.0.4–v4.0.9, ainda não instalada na box (offline;
   v4.0.3 rodando como HOME). Instalar por cima quando conectar.
