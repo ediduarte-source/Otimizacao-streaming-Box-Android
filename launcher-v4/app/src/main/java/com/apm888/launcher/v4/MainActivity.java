@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
     // Radar / carro
     private TextView radarStatus, radarDetail, plateView;
     private LinearLayout radarCard;
-    private TextView speedView, carPlateView;
+    private TextView speedView, carPlateView, carLimitLabel;
     private TextView connView;
     // Navegacao
     private TextView navArrowView, navPrimaryView, navSecondaryView, navSourceView;
@@ -573,21 +573,41 @@ public class MainActivity extends Activity {
         speedView = text("0", 76, Color.WHITE, true);
         speedView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         speedRow.addView(speedView);
-        TextView unit = text(" km/h", 18, 0xFFAAAAAA, false);
-        unit.setPadding(0, dp(30), 0, 0);
-        speedRow.addView(unit);
-        carPlateView = text("", 24, Color.BLACK, true);
+        // Coluna ao lado da velocidade: mini-card do limite da via
+        // acima do "km/h" (pedido dele), sempre presente; sem limite
+        // conhecido mostra "--" discreto, nunca inventa numero.
+        LinearLayout sideCol = new LinearLayout(this);
+        sideCol.setOrientation(LinearLayout.VERTICAL);
+        sideCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout limitCard = new LinearLayout(this);
+        limitCard.setOrientation(LinearLayout.VERTICAL);
+        limitCard.setGravity(Gravity.CENTER);
+        limitCard.setPadding(dp(4), dp(3), dp(4), dp(3));
+        carLimitLabel = text("LIMITE", 10, 0xFF888888, true);
+        carLimitLabel.setGravity(Gravity.CENTER);
+        limitCard.addView(carLimitLabel);
+        carPlateView = text("--", 24, 0xFF888888, true);
         carPlateView.setGravity(Gravity.CENTER);
-        GradientDrawable plate = new GradientDrawable();
-        plate.setShape(GradientDrawable.OVAL);
-        plate.setColor(Color.WHITE);
-        plate.setStroke(dp(7), 0xFFDD2222);
-        carPlateView.setBackground(plate);
-        carPlateView.setVisibility(View.GONE);
-        LinearLayout.LayoutParams plateParams =
-                new LinearLayout.LayoutParams(dp(64), dp(64));
-        plateParams.leftMargin = dp(14);
-        speedRow.addView(carPlateView, plateParams);
+        carPlateView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        limitCard.addView(carPlateView);
+        sideCol.addView(limitCard,
+                new LinearLayout.LayoutParams(dp(62), dp(54)));
+        // Guarda o mini-card pra trocar fundo/borda no tick.
+        limitCard.setTag("limitCard");
+        carPlateView.setTag(limitCard);
+        TextView unit = text("km/h", 18, 0xFFAAAAAA, false);
+        unit.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams unitParams =
+                new LinearLayout.LayoutParams(dp(62),
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        unitParams.topMargin = dp(6);
+        sideCol.addView(unit, unitParams);
+        LinearLayout.LayoutParams sideParams =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        sideParams.leftMargin = dp(12);
+        speedRow.addView(sideCol, sideParams);
         card.addView(speedRow);
         View sp2 = new View(this);
         card.addView(sp2, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -1096,12 +1116,26 @@ public class MainActivity extends Activity {
         int limit = State.effectiveLimitKmh();
         boolean over = limit > 0 && kmh > limit;
         speedView.setTextColor(over ? 0xFFFF4444 : Color.WHITE);
+        // Mini-card do limite acima do km/h: branco com borda vermelha
+        // (placa) quando conhecido; escuro e discreto com "--" sem
+        // limite anunciado. Acima do limite, numero em vermelho.
+        View limitCard = (View) carPlateView.getTag();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
         if (limit > 0) {
+            bg.setColor(Color.WHITE);
+            bg.setStroke(dp(3), 0xFFDD2222);
             carPlateView.setText(String.valueOf(limit));
-            carPlateView.setVisibility(View.VISIBLE);
+            carPlateView.setTextColor(over ? 0xFFDD2222 : Color.BLACK);
+            carLimitLabel.setTextColor(0xFF666666);
         } else {
-            carPlateView.setVisibility(View.GONE);
+            bg.setColor(0xFF1A1A1A);
+            bg.setStroke(dp(1), 0xFF333333);
+            carPlateView.setText("--");
+            carPlateView.setTextColor(0xFF888888);
+            carLimitLabel.setTextColor(0xFF888888);
         }
+        if (limitCard != null) limitCard.setBackground(bg);
         tickConnectivity();
     }
 

@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 417 · versionName 4.1.7
+- Pacote: `com.apm888.launcher.v4` · versionCode 418 · versionName 4.1.8
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -203,3 +203,10 @@ local de dev no script; keystore fora do git). Saída:
 ## v4.1.7 (01/01/2027)
 - Card Radar sem detalhe de status do app (sem marca duplicada):
   sem alerta mostra só "Sem alerta" e, se anunciado, o limite da via.
+
+## v4.1.8 (01/01/2027)
+- Mini-card do limite de velocidade ao lado da velocidade, acima do
+  "km/h": branco com borda vermelha e numero do limite quando
+  conhecido (vermelho se acima dele); escuro e discreto com "--"
+  quando nenhuma fonte anuncia limite. Velocidade vermelha acima do
+  limite mantida.
