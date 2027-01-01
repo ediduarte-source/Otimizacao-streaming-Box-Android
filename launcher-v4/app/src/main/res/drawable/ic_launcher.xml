@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icone vetorial: fundo preto arredondado, letra A branca. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M14,4 L94,4 A10,10 0 0 1 104,14 L104,94 A10,10 0 0 1 94,104 L14,104 A10,10 0 0 1 4,94 L4,14 A10,10 0 0 1 14,4 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,20 L84,88 L69,88 L63.5,72 L44.5,72 L39,88 L24,88 Z M54,42 L59.5,60 L48.5,60 Z" />
+</vector>

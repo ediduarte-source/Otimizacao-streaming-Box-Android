@@ -1,0 +1,60 @@
+# APM888 Launcher v4
+
+Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
+tela 1024x600, tema **preto**, layout inspirado na central JBL.
+
+- Pacote: `com.apm888.launcher.v4` · versionCode 400 · versionName 4.0.0
+- Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
+  se for escolhido nas configurações do Android.
+
+## Tela
+
+- **Barra de status**: relógio e data.
+- **Coluna Música**: título/artista da sessão de mídia ativa, letra
+  sincronizada do [LRCLIB](https://lrclib.net) **sempre visível**
+  (linha anterior / atual / próxima), progresso e controles
+  anterior / play-pause / próxima via MediaSession.
+- **Coluna central — Radar** (sem marca): status "Sem alerta" /
+  "ALERTA DE RADAR", detalhe da notificação com a marca removida
+  ("radarbot" → "Radar", promoções gold/assinatura ignoradas) e placa
+  circular branca de borda vermelha com o limite, só quando o alerta
+  anuncia km/h entre 20 e 120, múltiplo de 10.
+- **Coluna central — Dados do carro**: velocidade GPS em km/h (vermelha
+  acima do limite anunciado), dados móveis desde o boot via TrafficStats
+  (ciclo dia 12, aviso em 2 GB) e bateria (volts / % / carregando).
+- **Coluna Navegação**: toque abre o Waze (`com.waze`).
+- **Dock inferior**: Início · Waze · Música (Apple Music > YouTube Music >
+  Spotify) · grade **Apps** central em círculo branco · YouTube · slot do
+  último app aberto (SharedPreferences `last_app`, padrão YouTube Music,
+  apps fixos não entram, ícone real).
+- **Painel de apps**: overlay em grade de 5 colunas com ícones reais;
+  tocar lança o app e alimenta o slot do último app.
+- Sem card de telefone.
+
+## Componentes
+
+| Arquivo | Papel |
+|---|---|
+| `MainActivity.java` | UI programática, GPS, bateria, dados, dock e overlay |
+| `MediaBridgeService.java` | NotificationListener: sessões de mídia + notificações de radar |
+| `Lyrics.java` | Busca LRCLIB (`syncedLyrics`) e parse `[mm:ss.xx]` |
+| `State.java` | Estado compartilhado UI/serviço, `transport(long)` |
+| `BootReceiver.java` | Só log no boot (ADB Wi-Fi `persist.adb.tcp.port=5555` e Tailscale já são garantidos na box) |
+
+Permissões: localização, rede/internet e boot. O acesso a notificações
+precisa ser liberado pelo usuário (Configurações > Notificações) para
+música e radar funcionarem; a tela mostra o atalho enquanto não estiver.
+
+## Build (sem Gradle)
+
+Requer a toolchain irmã em `../toolchain` (JDK + SDK build-tools 34.0.0 +
+plataforma android-28):
+
+```sh
+scripts/build-apk.sh
+```
+
+Pipeline: `aapt2` → `javac -source 8` → `d8` → `zipalign` → `apksigner`,
+assinando com `app/apm888-v4-release.keystore` (alias `apm888v4`, senha
+local de dev no script; keystore fora do git). Saída:
+`dist/APM888-Launcher-v4.apk`, terminando com `BUILD OK`.

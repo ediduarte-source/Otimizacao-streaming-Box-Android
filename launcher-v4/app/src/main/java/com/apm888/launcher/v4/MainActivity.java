@@ -1,0 +1,830 @@
+package com.apm888.launcher.v4;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.media.session.PlaybackState;
+import android.net.TrafficStats;
+import android.os.BatteryManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * APM888 Launcher v4 — tela inicial preta no layout da central JBL (1024x600):
+ * barra de status com relogio/data; 3 colunas (Musica | Radar + Dados do
+ * carro | Navegacao); dock inferior com Início/Waze/Musica/Apps/YouTube e
+ * o slot do ultimo app aberto. Sem card de telefone.
+ * A letra sincronizada (LRCLIB) fica SEMPRE visivel: anterior/atual/proxima.
+ */
+public class MainActivity extends Activity {
+
+    private static final String PKG_WAZE = "com.waze";
+    private static final String PKG_YOUTUBE = "com.google.android.youtube";
+    private static final String PKG_YT_MUSIC = "com.google.android.apps.youtube.music";
+    /** Ordem de preferencia do botao Musica do dock. */
+    private static final String[] MUSIC_PKGS = {
+            "com.apple.android.music", PKG_YT_MUSIC, "com.spotify.music"
+    };
+    private static final String PREFS = "launcher";
+    private static final String PREF_LAST_APP = "last_app";
+    private static final long DATA_WARN_BYTES = 2L * 1024 * 1024 * 1024;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Locale ptBr = new Locale("pt", "BR");
+
+    // Status / musica
+    private TextView clockView, dateView;
+    private TextView titleView, artistView, lyricPrev, lyricNow, lyricNext;
+    private TextView timeView, notifHint;
+    private ProgressBar progress;
+    private Button playButton;
+    // Radar / carro
+    private TextView radarStatus, radarDetail, plateView;
+    private TextView speedView, dataView, batteryView;
+    // Dock / overlay
+    private LinearLayout lastAppSlot;
+    private View appsOverlay;
+    private GridLayout appsGrid;
+
+    private volatile double speedKmh = 0;
+    private List<Lyrics.Line> lyricLines = new ArrayList<>();
+    private String lyricKey = "";
+    private String shownTitle = null;
+
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            tick();
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    private final LocationListener locationListener = new LocationListener() {
+        @Override public void onLocationChanged(Location loc) {
+            if (loc != null && loc.hasSpeed()) speedKmh = loc.getSpeed() * 3.6;
+        }
+        @Override public void onStatusChanged(String p, int s, Bundle e) { }
+        @Override public void onProviderEnabled(String p) { }
+        @Override public void onProviderDisabled(String p) { }
+    };
+
+    private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context ctx, Intent intent) {
+            updateBattery(intent);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setContentView(buildUi());
+        startLocation();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUi();
+        registerReceiver(batteryReceiver,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        refreshLastAppSlot();
+        handler.removeCallbacks(ticker);
+        handler.post(ticker);
+    }
+
+    @Override
+    protected void onPause() {
+        handler.removeCallbacks(ticker);
+        try { unregisterReceiver(batteryReceiver); } catch (Exception ignored) { }
+        super.onPause();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (appsOverlay != null && appsOverlay.getVisibility() == View.VISIBLE) {
+            appsOverlay.setVisibility(View.GONE);
+        }
+        // Launcher: voltar nao sai da tela inicial.
+    }
+
+    private void hideSystemUi() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    // ================= Construcao da UI (programatica, tema preto) =================
+
+    private View buildUi() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        root.addView(column, match());
+
+        column.addView(buildStatusBar());
+        column.addView(buildColumns(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        column.addView(buildDock());
+
+        appsOverlay = buildAppsOverlay();
+        appsOverlay.setVisibility(View.GONE);
+        root.addView(appsOverlay, match());
+        return root;
+    }
+
+    private View buildStatusBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(18), dp(8), dp(18), dp(4));
+
+        clockView = text("--:--", 34, Color.WHITE, true);
+        bar.addView(clockView);
+        dateView = text("", 16, 0xFFAAAAAA, false);
+        LinearLayout.LayoutParams dp2 = wrap();
+        dp2.leftMargin = dp(14);
+        bar.addView(dateView, dp2);
+
+        View spacer = new View(this);
+        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        bar.addView(text("APM888", 16, 0xFF888888, true));
+        return bar;
+    }
+
+    private View buildColumns() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(dp(10), dp(6), dp(10), dp(6));
+
+        row.addView(buildMusicCard(), colParams(1.25f));
+
+        LinearLayout middle = new LinearLayout(this);
+        middle.setOrientation(LinearLayout.VERTICAL);
+        middle.addView(buildRadarCard(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        middle.addView(buildCarCard(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.15f));
+        row.addView(middle, colParams(1f));
+
+        row.addView(buildNavCard(), colParams(0.85f));
+        return row;
+    }
+
+    private View buildMusicCard() {
+        LinearLayout card = card();
+        card.addView(label("MÚSICA"));
+        titleView = text("Nenhuma música tocando", 24, Color.WHITE, true);
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(titleView);
+        artistView = text("", 17, 0xFFBBBBBB, false);
+        artistView.setMaxLines(1);
+        artistView.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(artistView);
+
+        // Letra SEMPRE visivel: linha anterior / atual / proxima.
+        lyricPrev = lyricLine(15, 0xFF777777, false);
+        lyricNow = lyricLine(20, Color.WHITE, true);
+        lyricNext = lyricLine(15, 0xFF777777, false);
+        LinearLayout.LayoutParams lp = wrap();
+        lp.topMargin = dp(14);
+        card.addView(lyricPrev, lp);
+        card.addView(lyricNow);
+        card.addView(lyricNext);
+
+        View spacer = new View(this);
+        card.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(1000);
+        card.addView(progress, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(6)));
+        timeView = text("0:00 / 0:00", 13, 0xFFAAAAAA, false);
+        card.addView(timeView);
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER);
+        controls.addView(transportButton("◀◀", PlaybackState.ACTION_SKIP_TO_PREVIOUS));
+        playButton = transportButton("▶", PlaybackState.ACTION_PLAY_PAUSE);
+        controls.addView(playButton);
+        controls.addView(transportButton("▶▶", PlaybackState.ACTION_SKIP_TO_NEXT));
+        card.addView(controls);
+
+        notifHint = text("Toque para ativar o acesso a notificações (música e radar)",
+                13, 0xFFFFCC66, false);
+        notifHint.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this,
+                            "Abra Configurações > Notificações", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        card.addView(notifHint);
+        return card;
+    }
+
+    private View buildRadarCard() {
+        LinearLayout card = card();
+        card.addView(label("RADAR"));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        radarStatus = text("Sem alerta", 24, 0xFF66DD88, true);
+        texts.addView(radarStatus);
+        radarDetail = text("", 15, 0xFFBBBBBB, false);
+        radarDetail.setMaxLines(3);
+        radarDetail.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(radarDetail);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        // Placa de limite: circulo branco, borda vermelha; so aparece
+        // quando o alerta anuncia limite em km/h.
+        plateView = text("", 26, Color.BLACK, true);
+        plateView.setGravity(Gravity.CENTER);
+        GradientDrawable plate = new GradientDrawable();
+        plate.setShape(GradientDrawable.OVAL);
+        plate.setColor(Color.WHITE);
+        plate.setStroke(dp(7), 0xFFDD2222);
+        plateView.setBackground(plate);
+        plateView.setVisibility(View.GONE);
+        row.addView(plateView, new LinearLayout.LayoutParams(dp(84), dp(84)));
+        card.addView(row);
+        return card;
+    }
+
+    private View buildCarCard() {
+        LinearLayout card = card();
+        card.addView(label("DADOS DO CARRO"));
+        LinearLayout speedRow = new LinearLayout(this);
+        speedRow.setOrientation(LinearLayout.HORIZONTAL);
+        speedRow.setGravity(Gravity.BOTTOM);
+        speedView = text("0", 56, Color.WHITE, true);
+        speedRow.addView(speedView);
+        TextView unit = text(" km/h", 18, 0xFFAAAAAA, false);
+        unit.setPadding(0, 0, 0, dp(10));
+        speedRow.addView(unit);
+        card.addView(speedRow);
+
+        dataView = text("", 15, 0xFFDDDDDD, false);
+        card.addView(dataView);
+        card.addView(text("Ciclo dia 12 • aviso em 2 GB", 13, 0xFF888888, false));
+        batteryView = text("", 15, 0xFFDDDDDD, false);
+        card.addView(batteryView);
+        return card;
+    }
+
+    private View buildNavCard() {
+        LinearLayout card = card();
+        card.addView(label("NAVEGAÇÃO"));
+        ImageView icon = new ImageView(this);
+        Drawable wazeIcon = appIcon(PKG_WAZE);
+        if (wazeIcon != null) icon.setImageDrawable(wazeIcon);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(84), dp(84));
+        ip.gravity = Gravity.CENTER_HORIZONTAL;
+        ip.topMargin = dp(16);
+        card.addView(icon, ip);
+        TextView name = text("Waze", 28, Color.WHITE, true);
+        name.setGravity(Gravity.CENTER);
+        card.addView(name);
+        TextView hint = text("Toque para abrir", 15, 0xFFAAAAAA, false);
+        hint.setGravity(Gravity.CENTER);
+        card.addView(hint);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { launchPackage(PKG_WAZE); }
+        });
+        return card;
+    }
+
+    private View buildDock() {
+        LinearLayout dock = new LinearLayout(this);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setGravity(Gravity.CENTER_VERTICAL);
+        dock.setBackgroundColor(0xFF0A0A0A);
+        dock.setPadding(dp(12), dp(6), dp(12), dp(8));
+
+        dock.addView(dockItem(null, "Início", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                appsOverlay.setVisibility(View.GONE);
+            }
+        }), dockParams());
+        dock.addView(dockItem(PKG_WAZE, "Waze", launchClick(PKG_WAZE)), dockParams());
+        dock.addView(dockItem(musicPackage(), "Música", new View.OnClickListener() {
+            @Override public void onClick(View v) { launchPackage(musicPackage()); }
+        }), dockParams());
+
+        // Grade Apps central, em circulo branco.
+        TextView appsBtn = text("▦", 30, Color.BLACK, true);
+        appsBtn.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(Color.WHITE);
+        appsBtn.setBackground(circle);
+        appsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openApps(); }
+        });
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(64), dp(64));
+        ap.leftMargin = dp(18);
+        ap.rightMargin = dp(18);
+        dock.addView(appsBtn, ap);
+
+        dock.addView(dockItem(PKG_YOUTUBE, "YouTube", launchClick(PKG_YOUTUBE)),
+                dockParams());
+        lastAppSlot = new LinearLayout(this);
+        dock.addView(lastAppSlot, dockParams());
+        return dock;
+    }
+
+    private View buildAppsOverlay() {
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setBackgroundColor(0xF2000000);
+        overlay.setPadding(dp(18), dp(12), dp(18), dp(12));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(text("Apps", 26, Color.WHITE, true),
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = new Button(this);
+        close.setText("✕");
+        close.setTextColor(Color.WHITE);
+        close.setBackgroundColor(Color.TRANSPARENT);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                appsOverlay.setVisibility(View.GONE);
+            }
+        });
+        header.addView(close);
+        overlay.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        appsGrid = new GridLayout(this);
+        appsGrid.setColumnCount(5);
+        scroll.addView(appsGrid);
+        overlay.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return overlay;
+    }
+
+    // ================= Atualizacao periodica =================
+
+    private void tick() {
+        Date now = new Date();
+        clockView.setText(new SimpleDateFormat("HH:mm", ptBr).format(now));
+        dateView.setText(new SimpleDateFormat("EEEE, dd 'de' MMMM", ptBr).format(now));
+        tickMusic();
+        tickRadarAndCar();
+        notifHint.setVisibility(notificationAccessGranted() ? View.GONE : View.VISIBLE);
+    }
+
+    private void tickMusic() {
+        String title = State.title;
+        String artist = State.artist;
+        if (title == null || title.length() == 0) {
+            titleView.setText("Nenhuma música tocando");
+            artistView.setText("");
+        } else {
+            titleView.setText(title);
+            artistView.setText(artist == null ? "" : artist);
+        }
+        playButton.setText(State.playing ? "❚❚" : "▶");
+
+        long pos = State.currentPositionMs();
+        long dur = State.durationMs;
+        progress.setProgress(dur > 0 ? (int) (pos * 1000 / dur) : 0);
+        timeView.setText(fmtTime(pos) + " / " + fmtTime(dur));
+
+        // Nova faixa -> busca letra sincronizada no LRCLIB.
+        String key = (title == null ? "" : title) + "|" + (artist == null ? "" : artist);
+        if (!key.equals(lyricKey)) {
+            lyricKey = key;
+            lyricLines = new ArrayList<>();
+            if (title != null && title.length() > 0) {
+                final String k = key;
+                Lyrics.fetch(title, artist, new Lyrics.Callback() {
+                    @Override public void onResult(final List<Lyrics.Line> lines) {
+                        handler.post(new Runnable() {
+                            @Override public void run() {
+                                if (k.equals(lyricKey)) lyricLines = lines;
+                            }
+                        });
+                    }
+                });
+            }
+        }
+
+        // Anterior / atual / proxima, sempre visiveis.
+        if (lyricLines.isEmpty()) {
+            lyricPrev.setText("");
+            lyricNow.setText(title == null || title.length() == 0
+                    ? "" : "♪");
+            lyricNext.setText("");
+        } else {
+            int idx = Lyrics.indexFor(lyricLines, pos);
+            lyricPrev.setText(idx > 0 ? lyricLines.get(idx - 1).text : "");
+            lyricNow.setText(idx >= 0 ? lyricLines.get(idx).text : "♪");
+            lyricNext.setText(idx + 1 < lyricLines.size()
+                    ? lyricLines.get(idx + 1).text : "");
+        }
+        shownTitle = title;
+    }
+
+    private void tickRadarAndCar() {
+        if (State.radarAlert) {
+            radarStatus.setText("ALERTA DE RADAR");
+            radarStatus.setTextColor(0xFFFF4444);
+        } else {
+            radarStatus.setText("Sem alerta");
+            radarStatus.setTextColor(0xFF66DD88);
+        }
+        radarDetail.setText(State.radarDetail == null ? "" : State.radarDetail);
+        if (State.radarAlert && State.radarLimitKmh > 0) {
+            plateView.setText(String.valueOf(State.radarLimitKmh));
+            plateView.setVisibility(View.VISIBLE);
+        } else {
+            plateView.setVisibility(View.GONE);
+        }
+
+        int kmh = (int) Math.round(speedKmh);
+        speedView.setText(String.valueOf(kmh));
+        boolean over = State.radarLimitKmh > 0 && kmh > State.radarLimitKmh;
+        speedView.setTextColor(over ? 0xFFFF4444 : Color.WHITE);
+
+        long rx = TrafficStats.getMobileRxBytes();
+        long tx = TrafficStats.getMobileTxBytes();
+        if (rx == TrafficStats.UNSUPPORTED || tx == TrafficStats.UNSUPPORTED) {
+            dataView.setText("Dados móveis: indisponível");
+        } else {
+            long total = rx + tx;
+            dataView.setText("Dados móveis (desde o boot): " + fmtBytes(total));
+            dataView.setTextColor(total >= DATA_WARN_BYTES
+                    ? 0xFFFFCC66 : 0xFFDDDDDD);
+        }
+    }
+
+    private void updateBattery(Intent intent) {
+        if (intent == null) return;
+        int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        int voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+        int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                || status == BatteryManager.BATTERY_STATUS_FULL;
+        StringBuilder sb = new StringBuilder("Bateria: ");
+        if (voltageMv > 0) sb.append(String.format(ptBr, "%.2f V", voltageMv / 1000.0));
+        if (level >= 0 && scale > 0) {
+            if (voltageMv > 0) sb.append(" • ");
+            sb.append(Math.round(level * 100f / scale)).append("%");
+        }
+        sb.append(charging ? " • carregando" : " • descarregando");
+        batteryView.setText(sb.toString());
+    }
+
+    private boolean notificationAccessGranted() {
+        String enabled = Settings.Secure.getString(getContentResolver(),
+                "enabled_notification_listeners");
+        return enabled != null && enabled.contains(getPackageName());
+    }
+
+    // ================= Apps / dock =================
+
+    /** Pacotes fixos do dock: nunca ocupam o slot do ultimo app. */
+    private Set<String> fixedPackages() {
+        Set<String> fixed = new HashSet<>();
+        fixed.add(getPackageName());
+        fixed.add(PKG_WAZE);
+        fixed.add(PKG_YOUTUBE);
+        for (String p : MUSIC_PKGS) fixed.add(p);
+        return fixed;
+    }
+
+    private String musicPackage() {
+        for (String p : MUSIC_PKGS) if (isInstalled(p)) return p;
+        return PKG_YT_MUSIC;
+    }
+
+    private boolean isInstalled(String pkg) {
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private Drawable appIcon(String pkg) {
+        try {
+            return getPackageManager().getApplicationIcon(pkg);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String appLabel(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            return String.valueOf(pm.getApplicationLabel(ai));
+        } catch (Exception e) {
+            return pkg;
+        }
+    }
+
+    private void launchPackage(String pkg) {
+        if (pkg == null) return;
+        Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (intent == null) {
+            Toast.makeText(this, "App não encontrado: " + appLabel(pkg),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Não consegui abrir " + appLabel(pkg),
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private View.OnClickListener launchClick(final String pkg) {
+        return new View.OnClickListener() {
+            @Override public void onClick(View v) { launchPackage(pkg); }
+        };
+    }
+
+    /** Slot do ultimo app: SharedPreferences last_app, padrao YT Music. */
+    private void refreshLastAppSlot() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String pkg = prefs.getString(PREF_LAST_APP, PKG_YT_MUSIC);
+        if (pkg == null || fixedPackages().contains(pkg) && !PKG_YT_MUSIC.equals(pkg)
+                || !isInstalled(pkg)) {
+            pkg = PKG_YT_MUSIC;
+        }
+        final String target = pkg;
+        lastAppSlot.removeAllViews();
+        lastAppSlot.setOrientation(LinearLayout.VERTICAL);
+        lastAppSlot.setGravity(Gravity.CENTER);
+        ImageView icon = new ImageView(this);
+        Drawable d = appIcon(pkg);
+        if (d != null) icon.setImageDrawable(d);
+        lastAppSlot.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        TextView label = text(appLabel(pkg), 12, Color.WHITE, false);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        lastAppSlot.addView(label);
+        lastAppSlot.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { launchPackage(target); }
+        });
+    }
+
+    private void openApps() {
+        appsGrid.removeAllViews();
+        PackageManager pm = getPackageManager();
+        Intent query = new Intent(Intent.ACTION_MAIN);
+        query.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> infos = pm.queryIntentActivities(query, 0);
+        Collections.sort(infos, new Comparator<ResolveInfo>() {
+            @Override public int compare(ResolveInfo a, ResolveInfo b) {
+                return String.valueOf(a.loadLabel(pm)).compareToIgnoreCase(
+                        String.valueOf(b.loadLabel(pm)));
+            }
+        });
+        Set<String> seen = new HashSet<>();
+        int cellWidth = getResources().getDisplayMetrics().widthPixels / 5 - dp(8);
+        for (ResolveInfo info : infos) {
+            final String pkg = info.activityInfo.packageName;
+            if (pkg.equals(getPackageName()) || !seen.add(pkg)) continue;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(6), dp(10), dp(6), dp(10));
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(info.loadIcon(pm));
+            cell.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            TextView label = text(String.valueOf(info.loadLabel(pm)),
+                    13, Color.WHITE, false);
+            label.setGravity(Gravity.CENTER);
+            label.setMaxLines(2);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(label);
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    // Alimenta o slot do ultimo app (fixos nao entram).
+                    if (!fixedPackages().contains(pkg)) {
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putString(PREF_LAST_APP, pkg).apply();
+                    }
+                    appsOverlay.setVisibility(View.GONE);
+                    refreshLastAppSlot();
+                    launchPackage(pkg);
+                }
+            });
+            appsGrid.addView(cell, new GridLayout.LayoutParams(
+                    GridLayout.spec(GridLayout.UNDEFINED),
+                    GridLayout.spec(GridLayout.UNDEFINED)));
+            cell.getLayoutParams().width = cellWidth;
+        }
+        appsOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private View dockItem(String pkg, String labelText, View.OnClickListener click) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        ImageView icon = new ImageView(this);
+        Drawable d = pkg == null ? null : appIcon(pkg);
+        if (d != null) {
+            icon.setImageDrawable(d);
+        } else {
+            // Início: icone vetorial do proprio launcher.
+            icon.setImageResource(R.drawable.ic_launcher);
+        }
+        item.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        TextView label = text(labelText, 12, Color.WHITE, false);
+        label.setGravity(Gravity.CENTER);
+        item.addView(label);
+        item.setOnClickListener(click);
+        return item;
+    }
+
+    // ================= Localizacao (velocidade GPS) =================
+
+    private void startLocation() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+            return;
+        }
+        try {
+            LocationManager lm = (LocationManager)
+                    getSystemService(Context.LOCATION_SERVICE);
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,
+                        1000, 0, locationListener);
+            }
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER,
+                        2000, 0, locationListener);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1) startLocation();
+    }
+
+    // ================= Helpers de layout/formatacao =================
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private FrameLayout.LayoutParams match() {
+        return new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT);
+    }
+
+    private LinearLayout.LayoutParams wrap() {
+        return new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    private LinearLayout.LayoutParams colParams(float weight) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, weight);
+        p.leftMargin = dp(5);
+        p.rightMargin = dp(5);
+        return p;
+    }
+
+    private LinearLayout.LayoutParams dockParams() {
+        return new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+    }
+
+    private LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF111111);
+        bg.setCornerRadius(dp(16));
+        card.setBackground(bg);
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT);
+        p.bottomMargin = dp(8);
+        card.setLayoutParams(p);
+        return card;
+    }
+
+    private TextView label(String s) {
+        TextView t = text(s, 13, 0xFF888888, true);
+        t.setLetterSpacing(0.15f);
+        return t;
+    }
+
+    private TextView lyricLine(int sizeSp, int color, boolean bold) {
+        TextView t = text("", sizeSp, color, bold);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setMinHeight(dp(sizeSp + 10));
+        return t;
+    }
+
+    private TextView text(String s, int sizeSp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sizeSp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private Button transportButton(String glyph, final long action) {
+        Button b = new Button(this);
+        b.setText(glyph);
+        b.setTextSize(22);
+        b.setTextColor(Color.WHITE);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { State.transport(action); }
+        });
+        return b;
+    }
+
+    private String fmtTime(long ms) {
+        long s = Math.max(0, ms / 1000);
+        return String.format(ptBr, "%d:%02d", s / 60, s % 60);
+    }
+
+    private String fmtBytes(long bytes) {
+        if (bytes >= 1024L * 1024 * 1024) {
+            return String.format(ptBr, "%.2f GB", bytes / (1024.0 * 1024 * 1024));
+        }
+        return String.format(ptBr, "%.1f MB", bytes / (1024.0 * 1024));
+    }
+}

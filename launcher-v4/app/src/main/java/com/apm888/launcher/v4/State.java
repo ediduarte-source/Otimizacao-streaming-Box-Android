@@ -1,0 +1,79 @@
+package com.apm888.launcher.v4;
+
+import android.media.session.MediaController;
+import android.media.session.PlaybackState;
+import android.os.SystemClock;
+
+/**
+ * Estado compartilhado entre o MediaBridgeService (quem escuta as sessoes
+ * de midia e as notificacoes de radar) e a MainActivity (quem desenha).
+ * Campos volatile: escritos na thread do servico, lidos na thread da UI.
+ */
+public final class State {
+
+    private State() { }
+
+    // ---- Midia ----
+    public static volatile String title = "";
+    public static volatile String artist = "";
+    public static volatile String album = "";
+    public static volatile String mediaPackage = "";
+    public static volatile long durationMs = 0;
+    public static volatile long positionMs = 0;
+    public static volatile boolean playing = false;
+    /** SystemClock.elapsedRealtime() de quando positionMs foi medido. */
+    public static volatile long positionAtElapsed = 0;
+
+    /** Controller da sessao ativa, para os controles de transporte. */
+    public static volatile MediaController controller = null;
+
+    // ---- Radar (sem marca: detalhe ja vem limpo do servico) ----
+    public static volatile boolean radarAlert = false;
+    public static volatile String radarDetail = "";
+    /** Limite anunciado em km/h (20-120, multiplo de 10) ou 0 se nao anunciado. */
+    public static volatile int radarLimitKmh = 0;
+    public static volatile long radarAtElapsed = 0;
+
+    /** Posicao estimada agora, extrapolando enquanto toca. */
+    public static long currentPositionMs() {
+        long pos = positionMs;
+        if (playing && positionAtElapsed > 0) {
+            pos += SystemClock.elapsedRealtime() - positionAtElapsed;
+        }
+        if (durationMs > 0 && pos > durationMs) pos = durationMs;
+        return Math.max(0, pos);
+    }
+
+    /**
+     * Comando de transporte para a sessao ativa.
+     * action e uma das constantes PlaybackState.ACTION_* (long).
+     */
+    public static void transport(long action) {
+        MediaController c = controller;
+        if (c == null) return;
+        try {
+            MediaController.TransportControls tc = c.getTransportControls();
+            if (action == PlaybackState.ACTION_PLAY) {
+                tc.play();
+            } else if (action == PlaybackState.ACTION_PAUSE) {
+                tc.pause();
+            } else if (action == PlaybackState.ACTION_PLAY_PAUSE) {
+                if (playing) tc.pause(); else tc.play();
+            } else if (action == PlaybackState.ACTION_SKIP_TO_NEXT) {
+                tc.skipToNext();
+            } else if (action == PlaybackState.ACTION_SKIP_TO_PREVIOUS) {
+                tc.skipToPrevious();
+            } else if (action == PlaybackState.ACTION_STOP) {
+                tc.stop();
+            }
+        } catch (Exception ignored) {
+            // Sessao pode ter morrido entre o toque e o comando.
+        }
+    }
+
+    public static void clearRadar() {
+        radarAlert = false;
+        radarDetail = "";
+        radarLimitKmh = 0;
+    }
+}
