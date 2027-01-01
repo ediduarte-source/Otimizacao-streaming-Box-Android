@@ -282,7 +282,7 @@ public class MainActivity extends Activity {
     private View buildColumns() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(12), dp(6), dp(12), dp(6));
+        row.setPadding(dp(12), dp(4), dp(12), dp(10));
 
         row.addView(buildMusicCard(), colParams(1.22f));
 
@@ -302,7 +302,11 @@ public class MainActivity extends Activity {
 
     private View buildMusicCard() {
         LinearLayout card = card();
-        card.addView(label("MÚSICA"));
+        // Respiro inferior garantido: controles nunca encostam na dock.
+        card.setPadding(dp(16), dp(10), dp(16), dp(12));
+        TextView musicLabel = label("MÚSICA");
+        card.addView(musicLabel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(18)));
 
         // Capa do album (bitmap da sessao) ao lado de titulo/artista/fonte.
         LinearLayout header = new LinearLayout(this);
@@ -318,17 +322,17 @@ public class MainActivity extends Activity {
         artworkView.setClipToOutline(true);
         artworkView.setContentDescription("Capa do álbum");
         LinearLayout.LayoutParams artParams =
-                new LinearLayout.LayoutParams(dp(76), dp(76));
+                new LinearLayout.LayoutParams(dp(68), dp(68));
         artParams.rightMargin = dp(12);
         header.addView(artworkView, artParams);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        titleView = text("Nenhuma música tocando", 21, Color.WHITE, true);
+        titleView = text("Nenhuma música tocando", 19, Color.WHITE, true);
         titleView.setMaxLines(2);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(titleView);
-        artistView = text("", 16, 0xFFBBBBBB, false);
+        artistView = text("", 15, 0xFFBBBBBB, false);
         artistView.setMaxLines(1);
         artistView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(artistView);
@@ -342,7 +346,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(dp(18), dp(18));
         srcIconParams.rightMargin = dp(6);
         sourceRow.addView(sourceIconView, srcIconParams);
-        sourceView = text("", 14, 0xFFB0B0B0, false);
+        sourceView = text("", 13, 0xFFB0B0B0, false);
         sourceView.setMaxLines(1);
         sourceView.setEllipsize(TextUtils.TruncateAt.END);
         sourceRow.addView(sourceView);
@@ -358,20 +362,31 @@ public class MainActivity extends Activity {
         header.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openCurrentMusicApp(null); }
         });
-        card.addView(header);
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(72));
+        headerParams.topMargin = dp(4);
+        card.addView(header, headerParams);
 
-        // Letra SEMPRE visivel: linha anterior / atual / proxima.
-        lyricPrev = lyricLine(16, 0xFF9A9A9A, false);
-        lyricNow = lyricLine(20, Color.WHITE, true);
-        lyricNext = lyricLine(16, 0xFF9A9A9A, false);
-        LinearLayout.LayoutParams lp = wrap();
-        lp.topMargin = dp(16);
-        card.addView(lyricPrev, lp);
-        card.addView(lyricNow);
-        card.addView(lyricNext);
-
-        View spacer = new View(this);
-        card.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+        // Letra SEMPRE visivel numa faixa flexivel (peso 1): ela absorve
+        // a sobra/falta de altura, nunca empurra progresso/controles
+        // pra fora do card. Linhas com altura fixa e 1 linha cada.
+        LinearLayout lyricsBox = new LinearLayout(this);
+        lyricsBox.setOrientation(LinearLayout.VERTICAL);
+        lyricsBox.setGravity(Gravity.CENTER_VERTICAL);
+        lyricPrev = lyricLine(15, 0xFF9A9A9A, false);
+        lyricNow = lyricLine(19, Color.WHITE, true);
+        lyricNext = lyricLine(15, 0xFF9A9A9A, false);
+        lyricsBox.addView(lyricPrev, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(22)));
+        lyricsBox.addView(lyricNow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(30)));
+        lyricsBox.addView(lyricNext, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(22)));
+        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        lyricsParams.topMargin = dp(6);
+        lyricsParams.bottomMargin = dp(2);
+        card.addView(lyricsBox, lyricsParams);
 
         // Barra de progresso TOCAVEL: tocar salta, arrastar busca (seek).
         // Alvo generoso de 48dp de altura com a trilha fina no meio e
@@ -396,14 +411,14 @@ public class MainActivity extends Activity {
         // Sem inset vertical o SeekBar estica a trilha pros 48dp inteiros
         // (bloco cinza grosso sobre os comandos, visto na v4.1.2 real):
         // inset de 21dp em cima/embaixo deixa a trilha fina (6dp) no meio.
-        track.setLayerInset(0, 0, dp(21), 0, dp(21));
-        track.setLayerInset(1, 0, dp(21), 0, dp(21));
+        track.setLayerInset(0, 0, dp(17), 0, dp(17));
+        track.setLayerInset(1, 0, dp(17), 0, dp(17));
         progress.setProgressDrawable(track);
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
         thumb.setColor(Color.WHITE);
         thumb.setStroke(dp(2), Color.BLACK);
-        thumb.setSize(dp(24), dp(24));
+        thumb.setSize(dp(22), dp(22));
         progress.setThumb(thumb);
         progress.setContentDescription("Progresso da música: toque ou arraste para avançar ou voltar");
         progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -424,7 +439,7 @@ public class MainActivity extends Activity {
             }
         });
         card.addView(progress, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
 
         // Tempo atual a esquerda, total a direita, sob as pontas da barra.
         LinearLayout timeRow = new LinearLayout(this);
@@ -437,7 +452,8 @@ public class MainActivity extends Activity {
         timeTotalView.setTypeface(Typeface.MONOSPACE);
         timeTotalView.setGravity(Gravity.RIGHT);
         timeRow.addView(timeTotalView);
-        card.addView(timeRow);
+        card.addView(timeRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
@@ -451,10 +467,16 @@ public class MainActivity extends Activity {
         Button nextButton = transportButton("▶▶", PlaybackState.ACTION_SKIP_TO_NEXT);
         nextButton.setContentDescription("Próxima faixa");
         controls.addView(nextButton);
-        card.addView(controls);
+        LinearLayout.LayoutParams controlsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        controlsParams.topMargin = dp(2);
+        card.addView(controls, controlsParams);
 
         notifHint = text("Toque para ativar o acesso a notificações (música e radar)",
-                13, 0xFFFFCC66, false);
+                12, 0xFFFFCC66, false);
+        notifHint.setMaxLines(1);
+        notifHint.setEllipsize(TextUtils.TruncateAt.END);
+        notifHint.setGravity(Gravity.CENTER);
         notifHint.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
@@ -466,7 +488,20 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        card.addView(notifHint);
+        // Aviso (quando visivel) fica ACIMA do bloco inferior fixo:
+        // reposicionado antes da barra de progresso pra nao comer o
+        // respiro entre controles e dock.
+        card.removeView(progress);
+        card.removeView(timeRow);
+        card.removeView(controls);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(18));
+        card.addView(notifHint, hintParams);
+        card.addView(progress, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
+        card.addView(timeRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
+        card.addView(controls, controlsParams);
         return card;
     }
 
@@ -721,8 +756,8 @@ public class MainActivity extends Activity {
     /** Aplica ajustes persistidos na home (letra, conectividade, destaque). */
     private void applySettings() {
         int size = Math.max(0, Math.min(prefs().getInt(PREF_LYRIC_SIZE, 1), 2));
-        float[] prevNext = { 14f, 16f, 18f };
-        float[] now = { 17f, 20f, 24f };
+        float[] prevNext = { 13f, 15f, 17f };
+        float[] now = { 16f, 19f, 22f };
         if (lyricPrev != null) lyricPrev.setTextSize(prevNext[size]);
         if (lyricNext != null) lyricNext.setTextSize(prevNext[size]);
         if (lyricNow != null) {
@@ -1473,9 +1508,9 @@ public class MainActivity extends Activity {
 
     private TextView lyricLine(int sizeSp, int color, boolean bold) {
         TextView t = text("", sizeSp, color, bold);
-        t.setMaxLines(2);
+        t.setMaxLines(1);
         t.setEllipsize(TextUtils.TruncateAt.END);
-        t.setMinHeight(dp(sizeSp + 10));
+        t.setGravity(Gravity.CENTER_VERTICAL);
         return t;
     }
 
@@ -1491,9 +1526,13 @@ public class MainActivity extends Activity {
     private Button transportButton(String glyph, final long action) {
         Button b = new Button(this);
         b.setText(glyph);
-        b.setTextSize(24);
-        b.setMinWidth(dp(72));
-        b.setMinHeight(dp(52));
+        b.setTextSize(22);
+        b.setMinWidth(dp(76));
+        b.setMinimumWidth(dp(76));
+        b.setMinHeight(dp(48));
+        b.setMinimumHeight(dp(48));
+        b.setPadding(0, 0, 0, 0);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(76), dp(48)));
         b.setTextColor(Color.WHITE);
         b.setBackgroundColor(Color.TRANSPARENT);
         b.setOnClickListener(new View.OnClickListener() {
