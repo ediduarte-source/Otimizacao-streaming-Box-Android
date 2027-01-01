@@ -137,3 +137,11 @@ local de dev no script; keystore fora do git). Saída:
   base dos rótulos alinhadas; Apps segue no centro exato, P&B mantido.
 - Acumula v4.0.4–v4.0.9, ainda não instalada na box (offline;
   v4.0.3 rodando como HOME). Instalar por cima quando conectar.
+- Design/UX (skills frontend-design + web-design-guidelines adaptadas
+  ao automotivo): contraste dos textos secundários elevado, borda
+  sutil nos cards sobre o preto, borda vermelha no card Radar durante
+  alerta, números tabulares (relógio/velocidade/tempo, sem jitter),
+  alvos de toque ≥56dp na dock (slot inteiro clicável, inclusive Apps)
+  e 72×52dp no transporte, feedback ripple ao tocar, descrições de
+  acessibilidade e estado vazio honesto da letra ("Letra não
+  encontrada").
