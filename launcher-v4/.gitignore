@@ -1,5 +1,3 @@
 build/
 dist/
 *.keystore
-*.apk
-*.idsig
