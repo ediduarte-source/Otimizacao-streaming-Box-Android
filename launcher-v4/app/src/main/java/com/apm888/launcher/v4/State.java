@@ -74,6 +74,22 @@ public final class State {
         }
     }
 
+    /** Seek na sessao ativa (barra de progresso tocavel). */
+    public static void seekTo(long positionMs) {
+        MediaController c = controller;
+        if (c == null || durationMs <= 0) return;
+        long target = Math.max(0, Math.min(positionMs, durationMs));
+        try {
+            c.getTransportControls().seekTo(target);
+            // Otimista: a UI ja mostra o novo ponto; o servico confirma
+            // com o PlaybackState seguinte.
+            State.positionMs = target;
+            State.positionAtElapsed = SystemClock.elapsedRealtime();
+        } catch (Exception ignored) {
+            // Sessao pode ter morrido entre o toque e o comando.
+        }
+    }
+
     // ---- Navegacao (notificacao Waze/Maps, lida pelo servico) ----
     /** true so com rota ativa anunciada; app aberto sem rota = false. */
     public static volatile boolean navActive = false;

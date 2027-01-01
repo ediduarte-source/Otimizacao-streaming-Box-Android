@@ -13,7 +13,9 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.Address;
@@ -38,7 +40,7 @@ import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -72,6 +74,20 @@ public class MainActivity extends Activity {
     };
     private static final String PREFS = "launcher";
     private static final String PREF_LAST_APP = "last_app";
+    // Configuracoes do launcher (tela de ajustes, persistidas).
+    private static final String PREF_DOCK_NAV = "dock_nav";
+    private static final String PREF_DOCK_MUSIC = "dock_music";
+    private static final String PREF_DOCK_VIDEO = "dock_video";
+    private static final String PREF_LYRIC_SIZE = "lyric_size";
+    private static final String PREF_SHOW_CONN = "show_conn";
+    private static final String PREF_ACCENT = "accent";
+    private static final String[] NAV_PKGS = { PKG_WAZE, "com.google.android.apps.maps" };
+    private static final String[] VIDEO_PKGS = {
+            PKG_YOUTUBE, PKG_YT_MUSIC, "com.spotify.music", "com.android.chrome" };
+    private static final String[] ACCENT_NAMES = { "Branco", "Verde", "Azul", "Laranja" };
+    private static final int[] ACCENT_COLORS = {
+            0xFFFFFFFF, 0xFF66DD88, 0xFF55AAFF, 0xFFFF9944 };
+    private static final String[] LYRIC_SIZE_NAMES = { "Pequena", "Média", "Grande" };
     private static final String PREF_RECENT_APPS = "recent_apps";
     /** Padroes dos dois slots de recentes, em ordem, se instalados. */
     private static final String[] RECENT_DEFAULTS = {
@@ -90,8 +106,10 @@ public class MainActivity extends Activity {
     private TextView sourceView;
     private Object shownArtwork = null;
     private String shownSourcePkg = null;
-    private TextView timeView, notifHint;
-    private ProgressBar progress;
+    private TextView timeNowView, timeTotalView, notifHint;
+    private SeekBar progress;
+    /** true enquanto o dedo arrasta a barra: o tick nao sobrescreve. */
+    private boolean scrubbing = false;
     private Button playButton;
     // Radar / carro
     private TextView radarStatus, radarDetail, plateView;
@@ -107,7 +125,9 @@ public class MainActivity extends Activity {
     private Location lastGeocodeLocation = null;
     // Dock / overlay
     private LinearLayout lastAppSlot, secondLastAppSlot;
-    private View appsOverlay;
+    private LinearLayout dockView;
+    private View appsOverlay, settingsOverlay;
+    private GradientDrawable progressFill;
     private GridLayout appsGrid;
 
     private volatile double speedKmh = 0;
@@ -181,7 +201,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (appsOverlay != null && appsOverlay.getVisibility() == View.VISIBLE) {
+        if (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE) {
+            settingsOverlay.setVisibility(View.GONE);
+        } else if (appsOverlay != null && appsOverlay.getVisibility() == View.VISIBLE) {
             appsOverlay.setVisibility(View.GONE);
         }
         // Launcher: voltar nao sai da tela inicial.
@@ -214,6 +236,10 @@ public class MainActivity extends Activity {
         appsOverlay = buildAppsOverlay();
         appsOverlay.setVisibility(View.GONE);
         root.addView(appsOverlay, match());
+        settingsOverlay = buildSettingsOverlay();
+        settingsOverlay.setVisibility(View.GONE);
+        root.addView(settingsOverlay, match());
+        applySettings();
         return root;
     }
 
@@ -237,6 +263,17 @@ public class MainActivity extends Activity {
         // sinal LTE + dados moveis + GPS, com icones, sem poluir os cards.
         connView = text("", 12, 0xFFB0B0B0, false);
         bar.addView(connView);
+        // Engrenagem de ajustes, alvo generoso.
+        TextView gear = text("⚙", 22, 0xFFCCCCCC, false);
+        gear.setGravity(Gravity.CENTER);
+        gear.setContentDescription("Configurações do launcher");
+        gear.setMinimumWidth(dp(52));
+        gear.setMinimumHeight(dp(44));
+        addTouchFeedback(gear);
+        gear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openSettings(); }
+        });
+        bar.addView(gear);
         return bar;
     }
 
@@ -328,13 +365,66 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         card.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        // Barra de progresso TOCAVEL: tocar salta, arrastar busca (seek).
+        // Alvo generoso de 48dp de altura com a trilha fina no meio e
+        // bolinha grande, facil de acertar com o carro em movimento.
+        progress = new SeekBar(this);
         progress.setMax(1000);
+        progress.setPadding(dp(12), 0, dp(12), 0);
+        GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setColor(0xFF3A3A3A);
+        trackBg.setCornerRadius(dp(3));
+        trackBg.setSize(0, dp(6));
+        GradientDrawable trackFg = new GradientDrawable();
+        progressFill = trackFg;
+        trackFg.setColor(accentColor());
+        trackFg.setCornerRadius(dp(3));
+        trackFg.setSize(0, dp(6));
+        LayerDrawable track = new LayerDrawable(new android.graphics.drawable.Drawable[]{
+                trackBg,
+                new ClipDrawable(trackFg, Gravity.LEFT, ClipDrawable.HORIZONTAL)});
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.progress);
+        progress.setProgressDrawable(track);
+        GradientDrawable thumb = new GradientDrawable();
+        thumb.setShape(GradientDrawable.OVAL);
+        thumb.setColor(Color.WHITE);
+        thumb.setStroke(dp(2), Color.BLACK);
+        thumb.setSize(dp(24), dp(24));
+        progress.setThumb(thumb);
+        progress.setContentDescription("Progresso da música: toque ou arraste para avançar ou voltar");
+        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                if (fromUser && State.durationMs > 0) {
+                    long target = State.durationMs * value / 1000;
+                    timeNowView.setText(fmtTime(target));
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                scrubbing = true;
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                scrubbing = false;
+                if (State.durationMs > 0) {
+                    State.seekTo(State.durationMs * bar.getProgress() / 1000);
+                }
+            }
+        });
         card.addView(progress, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(6)));
-        timeView = text("0:00 / 0:00", 13, 0xFFAAAAAA, false);
-        timeView.setTypeface(Typeface.MONOSPACE);
-        card.addView(timeView);
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+
+        // Tempo atual a esquerda, total a direita, sob as pontas da barra.
+        LinearLayout timeRow = new LinearLayout(this);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeNowView = text("0:00", 13, 0xFFCCCCCC, false);
+        timeNowView.setTypeface(Typeface.MONOSPACE);
+        timeRow.addView(timeNowView, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        timeTotalView = text("0:00", 13, 0xFFAAAAAA, false);
+        timeTotalView.setTypeface(Typeface.MONOSPACE);
+        timeTotalView.setGravity(Gravity.RIGHT);
+        timeRow.addView(timeTotalView);
+        card.addView(timeRow);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
@@ -538,6 +628,7 @@ public class MainActivity extends Activity {
 
     private View buildDock() {
         LinearLayout dock = new LinearLayout(this);
+        dockView = dock;
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER_VERTICAL);
         dock.setBackgroundColor(0xFF0A0A0A);
@@ -548,10 +639,10 @@ public class MainActivity extends Activity {
                 appsOverlay.setVisibility(View.GONE);
             }
         }), dockParams());
-        dock.addView(dockItem(PKG_WAZE, "Waze", launchClick(PKG_WAZE)), dockParams());
-        dock.addView(dockItem(musicPackage(), "Música", new View.OnClickListener() {
-            @Override public void onClick(View v) { launchPackage(musicPackage()); }
-        }), dockParams());
+        String navPkg = dockFixed(PREF_DOCK_NAV, NAV_PKGS, PKG_WAZE);
+        dock.addView(dockItem(navPkg, appLabel(navPkg), launchClick(navPkg)), dockParams());
+        String musicPkg = dockFixed(PREF_DOCK_MUSIC, MUSIC_PKGS, musicPackage());
+        dock.addView(dockItem(musicPkg, "Música", launchClick(musicPkg)), dockParams());
 
         // Grade Apps central, em circulo branco.
         TextView appsBtn = text("▦", 20, Color.BLACK, true);
@@ -581,13 +672,186 @@ public class MainActivity extends Activity {
         });
         dock.addView(appsSlot, dockParams());
 
-        dock.addView(dockItem(PKG_YOUTUBE, "YouTube", launchClick(PKG_YOUTUBE)),
+        String videoPkg = dockFixed(PREF_DOCK_VIDEO, VIDEO_PKGS, PKG_YOUTUBE);
+        dock.addView(dockItem(videoPkg, appLabel(videoPkg), launchClick(videoPkg)),
                 dockParams());
         lastAppSlot = new LinearLayout(this);
         dock.addView(lastAppSlot, dockParams());
         secondLastAppSlot = new LinearLayout(this);
         dock.addView(secondLastAppSlot, dockParams());
         return dock;
+    }
+
+
+    // ================= Configuracoes do launcher =================
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    }
+
+    private int accentColor() {
+        int i = prefs().getInt(PREF_ACCENT, 0);
+        return ACCENT_COLORS[Math.max(0, Math.min(i, ACCENT_COLORS.length - 1))];
+    }
+
+    /** App fixo escolhido p/ um slot da dock (instalado), ou o padrao. */
+    private String dockFixed(String pref, String[] candidates, String fallback) {
+        String saved = prefs().getString(pref, "");
+        if (saved != null && saved.length() > 0 && isInstalled(saved)) return saved;
+        return fallback;
+    }
+
+    /** Aplica ajustes persistidos na home (letra, conectividade, destaque). */
+    private void applySettings() {
+        int size = Math.max(0, Math.min(prefs().getInt(PREF_LYRIC_SIZE, 1), 2));
+        float[] prevNext = { 14f, 16f, 18f };
+        float[] now = { 17f, 20f, 24f };
+        if (lyricPrev != null) lyricPrev.setTextSize(prevNext[size]);
+        if (lyricNext != null) lyricNext.setTextSize(prevNext[size]);
+        if (lyricNow != null) {
+            lyricNow.setTextSize(now[size]);
+            lyricNow.setTextColor(accentColor());
+        }
+        if (progressFill != null) progressFill.setColor(accentColor());
+        if (connView != null) connView.setVisibility(
+                prefs().getBoolean(PREF_SHOW_CONN, true) ? View.VISIBLE : View.GONE);
+    }
+
+    private View buildSettingsOverlay() {
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setBackgroundColor(0xF2000000);
+        overlay.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(text("Configurações", 24, Color.WHITE, true),
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = new Button(this);
+        close.setText("✕");
+        close.setTextColor(Color.WHITE);
+        close.setBackgroundColor(Color.TRANSPARENT);
+        close.setContentDescription("Fechar configurações");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                settingsOverlay.setVisibility(View.GONE);
+            }
+        });
+        header.addView(close);
+        overlay.addView(header);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setTag("settings_list");
+        scroll.addView(list);
+        overlay.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return overlay;
+    }
+
+    private void openSettings() {
+        LinearLayout list = (LinearLayout) settingsOverlay.findViewWithTag("settings_list");
+        list.removeAllViews();
+        list.addView(settingsRow("Navegação da dock",
+                appLabel(dockFixed(PREF_DOCK_NAV, NAV_PKGS, PKG_WAZE)),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        cycleDockFixed(PREF_DOCK_NAV, NAV_PKGS, PKG_WAZE);
+                    }
+                }));
+        list.addView(settingsRow("Música da dock",
+                appLabel(dockFixed(PREF_DOCK_MUSIC, MUSIC_PKGS, musicPackage())),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        cycleDockFixed(PREF_DOCK_MUSIC, MUSIC_PKGS, musicPackage());
+                    }
+                }));
+        list.addView(settingsRow("Vídeo da dock",
+                appLabel(dockFixed(PREF_DOCK_VIDEO, VIDEO_PKGS, PKG_YOUTUBE)),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        cycleDockFixed(PREF_DOCK_VIDEO, VIDEO_PKGS, PKG_YOUTUBE);
+                    }
+                }));
+        int size = Math.max(0, Math.min(prefs().getInt(PREF_LYRIC_SIZE, 1), 2));
+        list.addView(settingsRow("Tamanho da letra", LYRIC_SIZE_NAMES[size],
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        int next = (prefs().getInt(PREF_LYRIC_SIZE, 1) + 1) % 3;
+                        prefs().edit().putInt(PREF_LYRIC_SIZE, next).apply();
+                        applySettings();
+                        openSettings();
+                    }
+                }));
+        boolean showConn = prefs().getBoolean(PREF_SHOW_CONN, true);
+        list.addView(settingsRow("Conectividade na barra",
+                showConn ? "Mostrar" : "Ocultar",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        prefs().edit().putBoolean(PREF_SHOW_CONN,
+                                !prefs().getBoolean(PREF_SHOW_CONN, true)).apply();
+                        applySettings();
+                        openSettings();
+                    }
+                }));
+        int accent = Math.max(0, Math.min(prefs().getInt(PREF_ACCENT, 0),
+                ACCENT_NAMES.length - 1));
+        list.addView(settingsRow("Cor de destaque", ACCENT_NAMES[accent],
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        int next = (prefs().getInt(PREF_ACCENT, 0) + 1)
+                                % ACCENT_NAMES.length;
+                        prefs().edit().putInt(PREF_ACCENT, next).apply();
+                        applySettings();
+                        openSettings();
+                    }
+                }));
+        list.addView(text("Toque numa opção para trocar. Tudo fica salvo.",
+                13, 0xFF9A9A9A, false));
+        settingsOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private View settingsRow(String title, String value, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+        row.setPadding(dp(8), dp(6), dp(8), dp(6));
+        row.addView(text(title, 18, Color.WHITE, false),
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView val = text(value + "  ›", 18, accentColor(), true);
+        row.addView(val);
+        addTouchFeedback(row);
+        row.setOnClickListener(click);
+        row.setContentDescription(title + ": " + value);
+        return row;
+    }
+
+    /** Gira o app fixo de um slot entre os candidatos instalados. */
+    private void cycleDockFixed(String pref, String[] candidates, String fallback) {
+        List<String> installed = new ArrayList<>();
+        for (String c : candidates) if (isInstalled(c)) installed.add(c);
+        if (installed.isEmpty()) return;
+        String current = dockFixed(pref, candidates, fallback);
+        int idx = installed.indexOf(current);
+        String next = installed.get((idx + 1) % installed.size());
+        prefs().edit().putString(pref, next).apply();
+        rebuildDock();
+        openSettings();
+    }
+
+    /** Recria a dock no lugar (apps fixos mudaram nos ajustes). */
+    private void rebuildDock() {
+        if (dockView == null) return;
+        android.view.ViewParent parent = dockView.getParent();
+        if (!(parent instanceof LinearLayout)) return;
+        LinearLayout column = (LinearLayout) parent;
+        int index = column.indexOfChild(dockView);
+        column.removeView(dockView);
+        column.addView(buildDock(), index);
+        refreshLastAppSlot();
     }
 
     private View buildAppsOverlay() {
@@ -650,8 +914,12 @@ public class MainActivity extends Activity {
 
         long pos = State.currentPositionMs();
         long dur = State.durationMs;
-        progress.setProgress(dur > 0 ? (int) (pos * 1000 / dur) : 0);
-        timeView.setText(fmtTime(pos) + " / " + fmtTime(dur));
+        progress.setEnabled(dur > 0 && State.controller != null);
+        if (!scrubbing) {
+            progress.setProgress(dur > 0 ? (int) (pos * 1000 / dur) : 0);
+            timeNowView.setText(fmtTime(pos));
+        }
+        timeTotalView.setText(fmtTime(dur));
 
         // Nova faixa -> busca letra sincronizada no LRCLIB.
         String key = (title == null ? "" : title) + "|" + (artist == null ? "" : artist);
@@ -776,6 +1044,8 @@ public class MainActivity extends Activity {
                     .append(Math.round(gpsAccuracyM)).append(" m");
         }
         connView.setText(sb.toString());
+        connView.setVisibility(prefs().getBoolean(PREF_SHOW_CONN, true)
+                ? View.VISIBLE : View.GONE);
     }
 
     private boolean notificationAccessGranted() {

@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 410 · versionName 4.1.0
+- Pacote: `com.apm888.launcher.v4` · versionCode 411 · versionName 4.1.1
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -145,3 +145,15 @@ local de dev no script; keystore fora do git). Saída:
   e 72×52dp no transporte, feedback ripple ao tocar, descrições de
   acessibilidade e estado vazio honesto da letra ("Letra não
   encontrada").
+
+## v4.1.1 (01/01/2027)
+- Barra de progresso da música tocável: tocar salta, arrastar busca
+  (seek via MediaSession), alvo de 48dp, bolinha de 24dp, tempo atual
+  à esquerda e total à direita; durante o arrasto o tick não sobrescreve.
+- Tela de configurações (engrenagem na barra de status), tema preto,
+  opções persistidas: apps fixos da dock (navegação/música/vídeo,
+  girando entre instalados), tamanho da letra (P/M/G), mostrar/ocultar
+  conectividade na barra e cor de destaque (branco/verde/azul/laranja,
+  aplicada na barra de progresso e na letra atual).
+- Acumula v4.0.4–v4.1.0, ainda não instalada na box (offline;
+  v4.0.3 rodando como HOME). Instalar por cima quando conectar.
