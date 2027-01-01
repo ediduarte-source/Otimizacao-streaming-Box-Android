@@ -25,6 +25,13 @@ import java.util.Locale;
  *
  * Sem rota ativa nao inventa nada: rua atual/velocidade sozinhas nao
  * viram manobra — exige distancia ou ETA junto de manobra/via.
+ *
+ * v4.2.2: varredura periodica de TODAS as janelas (getWindows), nao so
+ * eventos do app em primeiro plano. Waze/Maps em janela livre/PiP ou
+ * atras da home continuam sendo lidos; junto com o polling de
+ * notificacoes do MediaBridgeService, radar/rota/limite atualizam em
+ * segundo plano sem trazer o app pra frente. TTLs curtos no State
+ * impedem dado velho de parecer atual.
  */
 public class NavAccessibilityService extends AccessibilityService {
 
@@ -46,15 +53,70 @@ public class NavAccessibilityService extends AccessibilityService {
         }
     };
 
+    /** Varredura periodica de todas as janelas visiveis/interativas. */
+    private final Runnable periodicScan = new Runnable() {
+        @Override public void run() {
+            scanAllWindows();
+            handler.postDelayed(this, PERIODIC_SCAN_MS);
+        }
+    };
+    private static final long PERIODIC_SCAN_MS = 2000L;
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         State.init(this);
+        handler.removeCallbacks(periodicScan);
+        handler.postDelayed(periodicScan, 500L);
         Log.i(TAG, "NAV_A11Y_CONNECTED servico de leitura de manobra ativo");
     }
 
     @Override
     public void onInterrupt() { }
+
+    @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        handler.removeCallbacks(periodicScan);
+        handler.removeCallbacks(delayedScan);
+        return super.onUnbind(intent);
+    }
+
+    /**
+     * Le Waze, Maps e RadarBot onde quer que a janela deles esteja
+     * (primeiro plano, janela livre, PiP, atras da home): nao depende
+     * de evento do app, que so chega com ele em primeiro plano.
+     */
+    private void scanAllWindows() {
+        try {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) {
+                CharSequence p = active.getPackageName();
+                if (p != null && isTracked(p.toString())) seen.add(p.toString());
+                safeRecycle(active);
+            }
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null) continue;
+                    AccessibilityNodeInfo r = w.getRoot();
+                    if (r != null) {
+                        CharSequence p = r.getPackageName();
+                        if (p != null && isTracked(p.toString())) {
+                            seen.add(p.toString());
+                        }
+                        safeRecycle(r);
+                    }
+                }
+            }
+            for (String pkg : seen) capture(pkg, true);
+        } catch (Throwable ignored) { }
+    }
+
+    private static boolean isTracked(String pkg) {
+        return PKG_WAZE.equals(pkg) || PKG_MAPS.equals(pkg)
+                || pkg.toLowerCase(Locale.ROOT).contains("radarbot");
+    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -97,6 +159,13 @@ public class NavAccessibilityService extends AccessibilityService {
         }
         if (pkg.toLowerCase(Locale.ROOT).contains("radarbot")) return;
         // Fonte = Waze: alerta de radar/policia lido da tela dele.
+        // Varredura fresca sem alerta apaga o alerta anterior (nao fica
+        // preso na tela depois que passou do radar).
+        if (State.radarFromWaze() && res.radarText == null
+                && State.radarAlert) {
+            State.clearRadar();
+            Log.i(TAG, "RADAR_CLEAR pkg=" + pkg + " sem alerta na tela");
+        }
         if (State.radarFromWaze() && res.radarText != null) {
             State.radarAlert = true;
             State.radarDetail = res.radarText

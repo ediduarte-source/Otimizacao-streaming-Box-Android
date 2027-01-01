@@ -126,8 +126,11 @@ public final class State {
     /** true se veio da tela do Waze/Maps (acessibilidade), nao da notificacao. */
     public static volatile boolean navFromAccessibility = false;
     public static volatile long navAtElapsed = 0;
-    /** TTL da rota capturada da tela, como o externalNav da v3: 10 min. */
-    public static final long EXTERNAL_NAV_TTL_MS = 10L * 60L * 1000L;
+    /** TTL curto da rota capturada: sem leitura nova em 2 min, expira
+     *  (dado velho nao pode parecer atual; v4.2.2). */
+    public static final long EXTERNAL_NAV_TTL_MS = 120L * 1000L;
+    /** Alerta de radar expira sem atualizacao nova (v4.2.2). */
+    public static final long RADAR_TTL_MS = 90L * 1000L;
     public static volatile long externalNavAtElapsed = 0;
 
     /** Rota da tela ainda fresca (dentro do TTL)? */
@@ -171,8 +174,9 @@ public final class State {
     public static volatile int roadLimitKmh = 0;
     public static volatile long roadLimitAtElapsed = 0;
     public static volatile String roadLimitSource = "";
-    /** Ultimo limite valido vale 15 min sem fonte nova, depois '--'. */
-    public static final long ROAD_LIMIT_TTL_MS = 15L * 60L * 1000L;
+    /** Ultimo limite valido vale 3 min sem fonte nova, depois '--'
+     *  (antes 15 min mostrava limite de outra via; v4.2.2). */
+    public static final long ROAD_LIMIT_TTL_MS = 180L * 1000L;
     private static volatile Context appContext = null;
 
     /** Carrega o ultimo limite persistido (se ainda dentro do TTL). */
@@ -251,9 +255,25 @@ public final class State {
         // Limite da via NAO apaga junto: vale ate o TTL de 15 min.
     }
 
+    /** Idade do dado de navegacao em segundos, ou -1 sem dado. */
+    public static long navAgeSec() {
+        if (!navActive || navAtElapsed <= 0) return -1;
+        return (SystemClock.elapsedRealtime() - navAtElapsed) / 1000L;
+    }
+
+    /** Expira alerta de radar sem atualizacao nova: volta a "sem alerta". */
+    public static void expireRadarIfStale() {
+        if (radarAlert && radarAtElapsed > 0
+                && SystemClock.elapsedRealtime() - radarAtElapsed
+                        > RADAR_TTL_MS) {
+            clearRadar();
+        }
+    }
+
     public static void clearRadar() {
         radarAlert = false;
         radarDetail = "";
         radarLimitKmh = 0;
+        radarAtElapsed = 0;
     }
 }

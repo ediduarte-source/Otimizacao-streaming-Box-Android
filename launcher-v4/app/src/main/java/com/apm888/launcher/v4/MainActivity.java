@@ -697,8 +697,9 @@ public class MainActivity extends Activity {
     }
 
     private void tickNav() {
-        // Rota capturada da tela expira apos o TTL (10 min): sem rota honesto.
+        // Rota capturada expira apos o TTL curto (2 min): sem rota honesto.
         State.expireExternalNavIfStale();
+        State.expireRadarIfStale();
         if (State.navActive && State.navPrimary.length() > 0) {
             navArrowView.setText(State.navArrow.length() > 0 ? State.navArrow : "\u2191");
             navArrowView.setTextColor(0xFF66DD88);
@@ -723,7 +724,10 @@ public class MainActivity extends Activity {
                 detail.append(secondary);
             }
             navSecondaryView.setText(detail.toString());
-            navSourceView.setText(State.navApp + " \u2022 toque para abrir");
+            long ageSec = State.navAgeSec();
+            navSourceView.setText(State.navApp
+                    + (ageSec > 15 ? " \u2022 h\u00e1 " + ageSec + "s" : "")
+                    + " \u2022 toque para abrir");
         } else {
             // Sem rota: via atual do GPS (se houver) + rumo/velocidade.
             navArrowView.setText("\u25ce");

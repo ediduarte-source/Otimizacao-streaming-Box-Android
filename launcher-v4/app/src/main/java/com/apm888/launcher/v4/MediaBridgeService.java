@@ -10,6 +10,8 @@ import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -50,6 +52,30 @@ public class MediaBridgeService extends NotificationListenerService {
             + "(?:limite|m[aá]xima|speed\\s+limit)");
 
     private MediaSessionManager sessionManager;
+    /**
+     * v4.2.2: polling leve das notificacoes ativas. Waze/Maps/RadarBot
+     * em segundo plano atualizam a notificacao (Maps: manobra/distancia;
+     * RadarBot: alerta/limite) sem gerar evento de tela; reler a cada
+     * poucos segundos mantem o card fresco sem trazer o app pra frente.
+     * Dedupe por postTime: notificacao identica e antiga NAO renova o
+     * timestamp, entao o TTL curto do State expira dado velho.
+     */
+    private final Handler pollHandler = new Handler(Looper.getMainLooper());
+    private final java.util.Map<String, Long> lastPostTime =
+            new java.util.HashMap<>();
+    private final Runnable pollNotifications = new Runnable() {
+        @Override public void run() {
+            try {
+                StatusBarNotification[] active = getActiveNotifications();
+                if (active != null) {
+                    for (StatusBarNotification sbn : active) {
+                        handleNotification(sbn);
+                    }
+                }
+            } catch (Exception ignored) { }
+            pollHandler.postDelayed(this, 4000L);
+        }
+    };
     /** URI de capa ja buscada/buscando, para nao repetir download. */
     private volatile String artworkUriFetched = "";
     private MediaController current;
@@ -85,17 +111,14 @@ public class MediaBridgeService extends NotificationListenerService {
         } catch (Exception e) {
             Log.w(TAG, "sessoes de midia indisponiveis: " + e.getMessage());
         }
-        // Radar ja ativo quando o servico sobe.
-        try {
-            StatusBarNotification[] active = getActiveNotifications();
-            if (active != null) {
-                for (StatusBarNotification sbn : active) handleNotification(sbn);
-            }
-        } catch (Exception ignored) { }
+        // Radar ja ativo quando o servico sobe + polling em segundo plano.
+        pollHandler.removeCallbacks(pollNotifications);
+        pollHandler.post(pollNotifications);
     }
 
     @Override
     public void onListenerDisconnected() {
+        pollHandler.removeCallbacks(pollNotifications);
         try {
             if (sessionManager != null) {
                 sessionManager.removeOnActiveSessionsChangedListener(sessionsListener);
@@ -243,6 +266,7 @@ public class MediaBridgeService extends NotificationListenerService {
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
         if (sbn == null) return;
+        lastPostTime.remove(sbn.getKey());
         if (isRadarPackage(sbn.getPackageName())) {
             State.clearRadar();
         }
@@ -262,6 +286,14 @@ public class MediaBridgeService extends NotificationListenerService {
 
     private void handleNotification(StatusBarNotification sbn) {
         if (sbn == null) return;
+        String pkg0 = sbn.getPackageName();
+        if (!isNavPackage(pkg0) && !isRadarPackage(pkg0)) return;
+        long post = sbn.getPostTime();
+        // Chave inclui a fonte escolhida: trocar Waze/RadarBot reprocessa.
+        String dedupeKey = sbn.getKey() + "|" + State.radarSource;
+        Long seen = lastPostTime.get(dedupeKey);
+        if (seen != null && post <= seen) return; // nada novo: nao renova TTL
+        lastPostTime.put(dedupeKey, post);
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null) return;
         if (isNavPackage(sbn.getPackageName())) {
@@ -386,7 +418,7 @@ public class MediaBridgeService extends NotificationListenerService {
 
         // Notificacao idle do Waze ("Ativo. Toque para abrir") nao apaga a
         // manobra capturada da tela via acessibilidade enquanto ela estiver
-        // fresca (TTL 10 min, como o externalNav da v3).
+        // fresca (TTL curto de 2 min).
         if (!active && State.isExternalNavFresh()
                 && pkg.equals(State.navPackage)) {
             return;
@@ -413,7 +445,7 @@ public class MediaBridgeService extends NotificationListenerService {
                 if (lim > 0) State.pushRoadLimit(lim, "waze-alerta");
             }
         }
-        // Sem limite na notificacao nao apaga o ultimo valido (TTL 15 min).
+        // Sem limite na notificacao nao apaga o ultimo valido (TTL 3 min).
         State.navActive = active;
         State.navApp = appName;
         State.navPackage = pkg;
