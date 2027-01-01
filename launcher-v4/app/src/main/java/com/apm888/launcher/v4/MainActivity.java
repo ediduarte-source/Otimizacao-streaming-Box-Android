@@ -9,6 +9,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -827,6 +829,7 @@ public class MainActivity extends Activity {
         ImageView icon = new ImageView(this);
         Drawable d = appIcon(pkg);
         if (d != null) icon.setImageDrawable(d);
+        applyDockMonochrome(icon);
         lastAppSlot.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
         TextView label = text(appLabel(pkg), 11, Color.WHITE, false);
         label.setGravity(Gravity.CENTER);
@@ -888,6 +891,13 @@ public class MainActivity extends Activity {
         appsOverlay.setVisibility(View.VISIBLE);
     }
 
+    /** Icones da dock em preto e branco (pedido do dono), sem tocar nos cards. */
+    private void applyDockMonochrome(ImageView icon) {
+        ColorMatrix matrix = new ColorMatrix();
+        matrix.setSaturation(0f);
+        icon.setColorFilter(new ColorMatrixColorFilter(matrix));
+    }
+
     private View dockItem(String pkg, String labelText, View.OnClickListener click) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
@@ -896,6 +906,7 @@ public class MainActivity extends Activity {
         if (d != null) {
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(d);
+            applyDockMonochrome(icon);
             item.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
         } else {
             // Inicio: inicial do dono, "Ed" (de Edicarlos), no lugar do "A".

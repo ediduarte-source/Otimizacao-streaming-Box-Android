@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 407 · versionName 4.0.7
+- Pacote: `com.apm888.launcher.v4` · versionCode 408 · versionName 4.0.8
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -31,7 +31,8 @@ tela 1024x600, tema **preto**, layout inspirado na central JBL.
 - **Dock inferior**: Início · Waze · Música (Apple Music > YouTube Music >
   Spotify) · grade **Apps** central em círculo branco · YouTube · slot do
   último app aberto (SharedPreferences `last_app`, padrão YouTube Music,
-  apps fixos não entram, ícone real).
+  apps fixos não entram). Ícones reais da dock em **preto e branco**
+  (filtro de saturação zero, pedido do dono); cards seguem coloridos.
 - **Painel de apps**: overlay em grade de 5 colunas com ícones reais;
   tocar lança o app e alimenta o slot do último app.
 - Sem card de telefone.
@@ -99,3 +100,11 @@ local de dev no script; keystore fora do git). Saída:
 - Conectividade (sinal LTE, dados móveis, GPS) volta pra barra de
   status superior, discreta com ícones, como no launcher anterior.
 - Acumula v4.0.4–v4.0.6, ainda não instaladas na box.
+
+## v4.0.8 (01/01/2027)
+- Ícones da dock inferior em preto e branco, a pedido do dono: filtro
+  monocromático (saturação zero) nos ícones reais de Waze, Música,
+  YouTube e slot do último app. "Ed" e círculo Apps já eram P&B.
+  Capa do álbum e fonte da música nos cards continuam coloridas.
+- Acumula v4.0.4–v4.0.7, ainda não instaladas na box (offline;
+  v4.0.3 rodando como HOME). Instalar por cima quando conectar.
