@@ -3,7 +3,7 @@
 Launcher Android nativo (Java, sem Gradle) para a box APM888 — Android 9,
 tela 1024x600, tema **preto**, layout inspirado na central JBL.
 
-- Pacote: `com.apm888.launcher.v4` · versionCode 408 · versionName 4.0.8
+- Pacote: `com.apm888.launcher.v4` · versionCode 409 · versionName 4.0.9
 - Coexiste com o launcher atual (HOME + DEFAULT + LAUNCHER); só vira padrão
   se for escolhido nas configurações do Android.
 
@@ -28,13 +28,15 @@ tela 1024x600, tema **preto**, layout inspirado na central JBL.
   (vermelha acima do limite anunciado; placa de limite ao lado quando o
   radar anuncia). Sem bateria/dados/viagem no card.
 - **Coluna Navegação**: toque abre o Waze (`com.waze`).
-- **Dock inferior**: Início · Waze · Música (Apple Music > YouTube Music >
-  Spotify) · grade **Apps** central em círculo branco · YouTube · slot do
-  último app aberto (SharedPreferences `last_app`, padrão YouTube Music,
-  apps fixos não entram). Ícones reais da dock em **preto e branco**
+- **Dock inferior**: 7 itens equidistantes — Início · Waze · Música
+  (Apple Music > YouTube Music > Spotify) · grade **Apps** em círculo
+  branco no **centro exato** (4º de 7) · YouTube · slots dos **dois
+  últimos apps** abertos (histórico em SharedPreferences `recent_apps`,
+  migrando o antigo `last_app`; padrão YouTube Music + próximo padrão
+  instalado, apps fixos não entram). Ícones reais da dock em **preto e branco**
   (filtro de saturação zero, pedido do dono); cards seguem coloridos.
 - **Painel de apps**: overlay em grade de 5 colunas com ícones reais;
-  tocar lança o app e alimenta o slot do último app.
+  tocar lança o app e alimenta os slots dos dois últimos apps.
 - Sem card de telefone.
 
 ## Componentes
@@ -107,4 +109,15 @@ local de dev no script; keystore fora do git). Saída:
   YouTube e slot do último app. "Ed" e círculo Apps já eram P&B.
   Capa do álbum e fonte da música nos cards continuam coloridas.
 - Acumula v4.0.4–v4.0.7, ainda não instaladas na box (offline;
+  v4.0.3 rodando como HOME). Instalar por cima quando conectar.
+
+## v4.0.9 (01/01/2027)
+- Dock inferior ganha mais um slot de app recente a pedido do dono:
+  7 itens equidistantes (Início, Waze, Música, Apps, YouTube, último app
+  e segundo último app), com o círculo **Apps exatamente no centro**
+  (4º de 7). Histórico dos dois recentes em `recent_apps`, migrando o
+  antigo `last_app`; abrir um app pelo painel empurra o anterior pro
+  segundo slot, e tocar num slot o promove a mais recente.
+- Ícones da dock seguem em preto e branco.
+- Acumula v4.0.4–v4.0.8, ainda não instaladas na box (offline;
   v4.0.3 rodando como HOME). Instalar por cima quando conectar.

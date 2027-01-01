@@ -56,8 +56,9 @@ import java.util.Set;
 /**
  * APM888 Launcher v4 — tela inicial preta no layout da central JBL (1024x600):
  * barra de status com relogio/data; 3 colunas (Musica | Radar + Dados do
- * carro | Navegacao); dock inferior com Início/Waze/Musica/Apps/YouTube e
- * o slot do ultimo app aberto. Sem card de telefone.
+ * carro | Navegacao); dock inferior de 7 itens equidistantes com
+ * Início/Waze/Musica/Apps (centro exato)/YouTube e os dois ultimos apps
+ * abertos. Sem card de telefone.
  * A letra sincronizada (LRCLIB) fica SEMPRE visivel: anterior/atual/proxima.
  */
 public class MainActivity extends Activity {
@@ -71,6 +72,12 @@ public class MainActivity extends Activity {
     };
     private static final String PREFS = "launcher";
     private static final String PREF_LAST_APP = "last_app";
+    private static final String PREF_RECENT_APPS = "recent_apps";
+    /** Padroes dos dois slots de recentes, em ordem, se instalados. */
+    private static final String[] RECENT_DEFAULTS = {
+            PKG_YT_MUSIC, "com.spotify.music", "com.android.chrome",
+            "tunein.player", "com.google.android.apps.maps"
+    };
     private static final long DATA_WARN_BYTES = 2L * 1024 * 1024 * 1024;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -98,7 +105,7 @@ public class MainActivity extends Activity {
     private long lastGeocodeElapsed = 0;
     private Location lastGeocodeLocation = null;
     // Dock / overlay
-    private LinearLayout lastAppSlot;
+    private LinearLayout lastAppSlot, secondLastAppSlot;
     private View appsOverlay;
     private GridLayout appsGrid;
 
@@ -541,8 +548,9 @@ public class MainActivity extends Activity {
         appsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openApps(); }
         });
-        // Mesmo peso dos demais itens: os 6 centros da dock ficam
-        // equidistantes (faixas iguais, circulo centrado na sua faixa).
+        // Mesmo peso dos demais itens: os 7 centros da dock ficam
+        // equidistantes (faixas iguais) e Apps, 4o de 7, fica no
+        // centro exato da tela, com o circulo centrado na sua faixa.
         LinearLayout appsSlot = new LinearLayout(this);
         appsSlot.setOrientation(LinearLayout.VERTICAL);
         appsSlot.setGravity(Gravity.CENTER);
@@ -553,6 +561,8 @@ public class MainActivity extends Activity {
                 dockParams());
         lastAppSlot = new LinearLayout(this);
         dock.addView(lastAppSlot, dockParams());
+        secondLastAppSlot = new LinearLayout(this);
+        dock.addView(secondLastAppSlot, dockParams());
         return dock;
     }
 
@@ -814,30 +824,80 @@ public class MainActivity extends Activity {
         };
     }
 
-    /** Slot do ultimo app: SharedPreferences last_app, padrao YT Music. */
+    /** Dois slots de recentes: historico em SharedPreferences. */
     private void refreshLastAppSlot() {
+        List<String> recent = recentApps();
+        fillRecentSlot(lastAppSlot, recent.get(0));
+        fillRecentSlot(secondLastAppSlot, recent.get(1));
+    }
+
+    /**
+     * Historico dos dois ultimos apps abertos pelo painel (mais recente
+     * primeiro), migrando o antigo last_app. Fixos da dock nao entram,
+     * exceto o padrao historico YouTube Music; completa com padroes
+     * instalados para os dois slots nunca ficarem vazios nem repetidos.
+     */
+    private List<String> recentApps() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        String pkg = prefs.getString(PREF_LAST_APP, PKG_YT_MUSIC);
-        if (pkg == null || fixedPackages().contains(pkg) && !PKG_YT_MUSIC.equals(pkg)
-                || !isInstalled(pkg)) {
-            pkg = PKG_YT_MUSIC;
+        List<String> recent = new ArrayList<>();
+        String saved = prefs.getString(PREF_RECENT_APPS, "");
+        if (saved != null) {
+            for (String pkg : saved.split(",")) addRecentCandidate(recent, pkg.trim());
         }
-        final String target = pkg;
-        lastAppSlot.removeAllViews();
-        lastAppSlot.setOrientation(LinearLayout.VERTICAL);
-        lastAppSlot.setGravity(Gravity.CENTER);
+        if (recent.isEmpty()) {
+            addRecentCandidate(recent, prefs.getString(PREF_LAST_APP, PKG_YT_MUSIC));
+        }
+        for (String pkg : RECENT_DEFAULTS) {
+            if (recent.size() >= 2) break;
+            addRecentCandidate(recent, pkg);
+        }
+        while (recent.size() < 2) recent.add(PKG_YT_MUSIC);
+        return recent.subList(0, 2);
+    }
+
+    private void addRecentCandidate(List<String> recent, String pkg) {
+        if (pkg == null || pkg.length() == 0 || recent.contains(pkg)
+                || !isInstalled(pkg)) return;
+        if (fixedPackages().contains(pkg) && !PKG_YT_MUSIC.equals(pkg)) return;
+        recent.add(pkg);
+    }
+
+    /** Registra uso: app vira o mais recente e empurra o anterior. */
+    private void recordRecentApp(String pkg) {
+        if (pkg == null || fixedPackages().contains(pkg)) return;
+        List<String> recent = new ArrayList<>();
+        recent.add(pkg);
+        for (String old : recentApps()) {
+            if (recent.size() >= 2) break;
+            if (!old.equals(pkg)) recent.add(old);
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(PREF_RECENT_APPS, recent.get(0) + "," + recent.get(1))
+                .putString(PREF_LAST_APP, recent.get(0))
+                .apply();
+    }
+
+    private void fillRecentSlot(LinearLayout slot, final String pkg) {
+        if (slot == null) return;
+        slot.removeAllViews();
+        slot.setOrientation(LinearLayout.VERTICAL);
+        slot.setGravity(Gravity.CENTER);
         ImageView icon = new ImageView(this);
         Drawable d = appIcon(pkg);
         if (d != null) icon.setImageDrawable(d);
         applyDockMonochrome(icon);
-        lastAppSlot.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        slot.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
         TextView label = text(appLabel(pkg), 11, Color.WHITE, false);
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(1);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        lastAppSlot.addView(label);
-        lastAppSlot.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { launchPackage(target); }
+        slot.addView(label);
+        slot.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                recordRecentApp(pkg);
+                refreshLastAppSlot();
+                launchPackage(pkg);
+            }
         });
     }
 
@@ -873,11 +933,8 @@ public class MainActivity extends Activity {
             cell.addView(label);
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    // Alimenta o slot do ultimo app (fixos nao entram).
-                    if (!fixedPackages().contains(pkg)) {
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                                .putString(PREF_LAST_APP, pkg).apply();
-                    }
+                    // Alimenta os slots dos dois ultimos apps (fixos nao entram).
+                    recordRecentApp(pkg);
                     appsOverlay.setVisibility(View.GONE);
                     refreshLastAppSlot();
                     launchPackage(pkg);
