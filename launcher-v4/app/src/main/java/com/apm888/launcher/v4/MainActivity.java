@@ -524,9 +524,14 @@ public class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         radarStatus = text("Sem alerta", 24, 0xFF66DD88, true);
+        radarStatus.setMaxLines(1);
+        radarStatus.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(radarStatus);
+        // Card enxuto (v4.3.2, pedido dele): so o essencial, no
+        // maximo 2 linhas contidas; detalhe longo da base mora nas
+        // Configuracoes, nao aqui.
         radarDetail = text("", 15, 0xFFBBBBBB, false);
-        radarDetail.setMaxLines(3);
+        radarDetail.setMaxLines(2);
         radarDetail.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(radarDetail);
         row.addView(texts, new LinearLayout.LayoutParams(0,
@@ -1224,7 +1229,14 @@ public class MainActivity extends Activity {
         }
         String detail = State.radarDetail == null ? "" : State.radarDetail;
         if (detail.isEmpty()) {
-            detail = "Fonte: " + State.sourceName(State.radarSource) + ("base".equals(State.radarSource) ? " • " + PardalDb.status : "");
+            // Sem alerta: so a fonte, curta. O status completo da
+            // base (UFs/data/radares) fica nas Configuracoes.
+            detail = State.sourceName(State.radarSource);
+        } else {
+            // Com alerta: distancia/tipo apenas; o limite ja vai na
+            // placa ao lado, sem repetir no texto.
+            detail = detail.replaceAll("\\s*•\\s*limite \\d+ km/h", "")
+                           .replaceAll("\\s*•\\s*base offline", "");
         }
         radarDetail.setText(detail);
         if (State.radarAlert && State.radarLimitKmh > 0) {

@@ -25,6 +25,7 @@ public final class VersionInfo {
 
     /** Historico resumido (mais recente primeiro). Atualizar a cada versao. */
     public static final String[] HISTORY = {
+        "4.3.2 · 02/01/2027 — Card de radar enxuto: só distância, limite e status, sem vazar do card.",
         "4.3.1 · 02/01/2027 — Controle de versão nas Configurações: versão atual, histórico e verificação de atualização.",
         "4.3.0 · 02/01/2027 — Base offline de radares e limites (Pardal), fontes separadas de radar/limite, atualização diária.",
         "4.2.2 · 01/01/2027 — Radar, rota e limite atualizando em segundo plano (Waze e Maps).",
