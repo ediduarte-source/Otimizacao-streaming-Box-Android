@@ -979,11 +979,50 @@ public class MainActivity extends Activity {
                         openSettings();
                     }
                 }));
+        // ---- Controle de versao (pedido 02/01/2027) ----
+        list.addView(text("Versão", 20, Color.WHITE, true));
+        String verStatus = VersionInfo.updateAvailable(this)
+                ? "Nova versão disponível: " + VersionInfo.latestKnown(this)
+                : "Atualizada";
+        list.addView(settingsRow("Versão atual",
+                VersionInfo.currentName(this) + " (" + VersionInfo.currentCode(this)
+                        + ") · " + VersionInfo.BUILD_DATE + " · " + verStatus,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { openSettings(); }
+                }));
+        list.addView(settingsRow("Verificar atualização",
+                versionCheckLabel(),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Toast.makeText(MainActivity.this,
+                                "Verificando atualização…", Toast.LENGTH_SHORT).show();
+                        VersionInfo.checkUpdate(MainActivity.this,
+                                new VersionInfo.Callback() {
+                            @Override public void onResult(String status) {
+                                Toast.makeText(MainActivity.this, status,
+                                        Toast.LENGTH_LONG).show();
+                                if (settingsOverlay.getVisibility() == View.VISIBLE)
+                                    openSettings();
+                            }
+                        });
+                    }
+                }));
+        list.addView(text("Histórico de versões", 16, Color.WHITE, true));
+        for (String h : VersionInfo.HISTORY)
+            list.addView(text("• " + h, 13, 0xFFCCCCCC, false));
         list.addView(text("Dados Pardal: © colaboradores do OpenStreetMap (ODbL 1.0) e fontes abertas (DNIT, ANTT, PRF, Inmetro, IBGE, DERs e prefeituras). Não é fonte oficial; a sinalização da via prevalece. Verificação de atualização 1x/dia ao conectar.",
                 12, 0xFF9A9A9A, false));
         list.addView(text("Toque numa opção para trocar. Tudo fica salvo.",
                 13, 0xFF9A9A9A, false));
         settingsOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private String versionCheckLabel() {
+        long last = VersionInfo.lastCheck(this);
+        if (last <= 0) return "Toque para verificar";
+        java.text.SimpleDateFormat f =
+                new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.US);
+        return "Última: " + f.format(new java.util.Date(last));
     }
 
     private String nextSource(String cur) {
