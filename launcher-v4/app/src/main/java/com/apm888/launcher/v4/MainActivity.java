@@ -1218,27 +1218,29 @@ public class MainActivity extends Activity {
     }
 
     private void tickRadarAndCar() {
-        if (State.radarAlert) {
-            radarStatus.setText("ALERTA DE RADAR");
-            radarStatus.setTextColor(0xFFFF5555);
-            setCardStroke(radarCard, 0xFFDD2222, 2);
-        } else {
-            radarStatus.setText("Sem alerta");
-            radarStatus.setTextColor(0xFF66DD88);
-            setCardStroke(radarCard, 0xFF2A2A2A, 1);
-        }
         String detail = State.radarDetail == null ? "" : State.radarDetail;
-        if (detail.isEmpty()) {
-            // Sem alerta: so a fonte, curta. O status completo da
-            // base (UFs/data/radares) fica nas Configuracoes.
-            detail = State.sourceName(State.radarSource);
-        } else {
+        if (!detail.isEmpty()) {
             // Com alerta: distancia/tipo apenas; o limite ja vai na
             // placa ao lado, sem repetir no texto.
             detail = detail.replaceAll("\\s*•\\s*limite \\d+ km/h", "")
                            .replaceAll("\\s*•\\s*base offline", "");
         }
-        radarDetail.setText(detail);
+        if (State.radarAlert) {
+            // Sem rotulo "alerta de radar": o card ja diz isso
+            // (pedido do Edicarlos). A distancia vira o destaque.
+            radarStatus.setText(detail.isEmpty() ? "Radar" : detail);
+            radarStatus.setTextColor(0xFFFF5555);
+            setCardStroke(radarCard, 0xFFDD2222, 2);
+            radarDetail.setText("");
+        } else {
+            radarStatus.setText("Sem alerta");
+            radarStatus.setTextColor(0xFF66DD88);
+            setCardStroke(radarCard, 0xFF2A2A2A, 1);
+            // Sem alerta: so a fonte, curta. O status completo da
+            // base (UFs/data/radares) fica nas Configuracoes.
+            radarDetail.setText(detail.isEmpty()
+                    ? State.sourceName(State.radarSource) : detail);
+        }
         if (State.radarAlert && State.radarLimitKmh > 0) {
             plateView.setText(String.valueOf(State.radarLimitKmh));
             plateView.setVisibility(View.VISIBLE);
