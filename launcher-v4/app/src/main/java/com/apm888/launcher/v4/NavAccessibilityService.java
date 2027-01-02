@@ -154,24 +154,22 @@ public class NavAccessibilityService extends AccessibilityService {
 
         // Placa de limite da tela (Waze/Maps/RadarBot): persiste 15 min.
         if (res.limitKmh > 0) {
-            State.pushRoadLimit(res.limitKmh, "tela:" + pkg);
+            State.pushRoadLimit(res.limitKmh, PKG_WAZE.equals(pkg)?"waze":PKG_MAPS.equals(pkg)?"maps":"radarbot");
             Log.i(TAG, "LIMIT_CAPTURE pkg=" + pkg + " kmh=" + res.limitKmh);
         }
         if (pkg.toLowerCase(Locale.ROOT).contains("radarbot")) return;
         // Fonte = Waze: alerta de radar/policia lido da tela dele.
         // Varredura fresca sem alerta apaga o alerta anterior (nao fica
         // preso na tela depois que passou do radar).
-        if (State.radarFromWaze() && res.radarText == null
+        String origin = PKG_WAZE.equals(pkg)?"waze":"maps";
+        if (origin.equals(State.radarSource) && res.radarText == null
                 && State.radarAlert) {
-            State.clearRadar();
+            State.clearRadarIfOrigin(origin);
             Log.i(TAG, "RADAR_CLEAR pkg=" + pkg + " sem alerta na tela");
         }
-        if (State.radarFromWaze() && res.radarText != null) {
-            State.radarAlert = true;
-            State.radarDetail = res.radarText
-                    + (res.distance != null ? " • " + res.distance : "");
-            if (res.limitKmh > 0) State.radarLimitKmh = res.limitKmh;
-            State.radarAtElapsed = SystemClock.elapsedRealtime();
+        if (origin.equals(State.radarSource) && res.radarText != null) {
+            State.pushRadarAlert(origin, res.radarText
+                    + (res.distance != null ? " • " + res.distance : ""), res.limitKmh);
             Log.i(TAG, "RADAR_CAPTURE pkg=" + pkg + " text=" + res.radarText);
         }
 

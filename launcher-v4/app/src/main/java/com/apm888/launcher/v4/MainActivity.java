@@ -159,6 +159,7 @@ public class MainActivity extends Activity {
             if (loc.hasAltitude()) altitudeM = loc.getAltitude();
             if (loc.hasBearing()) bearingDeg = loc.getBearing();
             lastKnownLocation = loc;
+            PardalDb.onLocation(loc);
             maybeGeocodeRoad(loc);
             // Distancia de viagem desde que o launcher subiu (boot do carro):
             // so soma trechos plausiveis com GPS razoavel.
@@ -181,6 +182,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         State.init(this);
+        PardalDb.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(buildUi());
         startLocation();
@@ -554,8 +556,10 @@ public class MainActivity extends Activity {
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 // Clique abre o app da fonte escolhida nas Configuracoes.
-                launchPackage(State.radarFromWaze()
-                        ? PKG_WAZE : resolveRadarPackage());
+                if ("base".equals(State.radarSource)) openSettings();
+                else if ("waze".equals(State.radarSource)) launchPackage(PKG_WAZE);
+                else if ("maps".equals(State.radarSource)) launchPackage("com.google.android.apps.maps");
+                else launchPackage(resolveRadarPackage());
             }
         });
         return card;
@@ -940,17 +944,53 @@ public class MainActivity extends Activity {
                     }
                 }));
         list.addView(settingsRow("Fonte dos radares",
-                State.radarFromWaze() ? "Waze" : "RadarBot",
+                State.sourceName(State.radarSource),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        State.setRadarSource(MainActivity.this,
-                                State.radarFromWaze() ? "radarbot" : "waze");
+                        State.setRadarSource(MainActivity.this, nextSource(State.radarSource));
                         openSettings();
                     }
                 }));
+        list.addView(settingsRow("Fonte do limite de velocidade",
+                State.sourceName(State.limitSource),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        State.setLimitSource(MainActivity.this, nextSource(State.limitSource));
+                        openSettings();
+                    }
+                }));
+        list.addView(settingsRow("Limites estimados (base)",
+                State.ignoreEstimatedLimits ? "Ignorar" : "Mostrar (marcado)",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        State.ignoreEstimatedLimits = !State.ignoreEstimatedLimits;
+                        prefs().edit().putBoolean("ignore_estimated_limits",
+                                State.ignoreEstimatedLimits).apply();
+                        openSettings();
+                    }
+                }));
+        list.addView(settingsRow("Base de radares offline",
+                PardalDb.status,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        PardalDb.forceUpdate();
+                        Toast.makeText(MainActivity.this,
+                                "Verificando atualização da base…", Toast.LENGTH_SHORT).show();
+                        openSettings();
+                    }
+                }));
+        list.addView(text("Dados Pardal: © colaboradores do OpenStreetMap (ODbL 1.0) e fontes abertas (DNIT, ANTT, PRF, Inmetro, IBGE, DERs e prefeituras). Não é fonte oficial; a sinalização da via prevalece. Verificação de atualização 1x/dia ao conectar.",
+                12, 0xFF9A9A9A, false));
         list.addView(text("Toque numa opção para trocar. Tudo fica salvo.",
                 13, 0xFF9A9A9A, false));
         settingsOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private String nextSource(String cur) {
+        String[] order = {"base", "waze", "radarbot", "maps"};
+        for (int i = 0; i < order.length; i++)
+            if (order[i].equals(cur)) return order[(i + 1) % order.length];
+        return "base";
     }
 
     private View settingsRow(String title, String value, View.OnClickListener click) {
@@ -1145,7 +1185,7 @@ public class MainActivity extends Activity {
         }
         String detail = State.radarDetail == null ? "" : State.radarDetail;
         if (detail.isEmpty()) {
-            detail = "Fonte: " + (State.radarFromWaze() ? "Waze" : "RadarBot");
+            detail = "Fonte: " + State.sourceName(State.radarSource) + ("base".equals(State.radarSource) ? " • " + PardalDb.status : "");
         }
         radarDetail.setText(detail);
         if (State.radarAlert && State.radarLimitKmh > 0) {
@@ -1173,6 +1213,7 @@ public class MainActivity extends Activity {
             bg.setStroke(dp(3), 0xFFDD2222);
             carPlateView.setText(String.valueOf(limit));
             carPlateView.setTextColor(over ? 0xFFFF4444 : Color.WHITE);
+            carLimitLabel.setText(State.limitEstimated ? "LIMITE EST." : "LIMITE");
             carLimitLabel.setTextColor(0xFFBBBBBB);
         } else {
             bg.setColor(0xFF1A1A1A);

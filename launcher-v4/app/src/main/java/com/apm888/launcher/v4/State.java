@@ -32,20 +32,34 @@ public final class State {
     /** Controller da sessao ativa, para os controles de transporte. */
     public static volatile MediaController controller = null;
 
-    // ---- Fonte dos radares (Configuracoes): "waze" ou "radarbot" ----
-    public static volatile String radarSource = "radarbot";
-
+    // ---- Fontes configuraveis separadas: base|waze|radarbot|maps ----
+    public static volatile String radarSource = "base";
+    public static volatile String limitSource = "base";
+    public static volatile boolean limitEstimated = false;
+    public static volatile boolean ignoreEstimatedLimits = false;
+    public static String sourceName(String src) {
+        if ("base".equals(src)) return "Base offline";
+        if ("waze".equals(src)) return "Waze";
+        if ("maps".equals(src)) return "Google Maps";
+        return "RadarBot";
+    }
+    public static String normalizeSource(String src, String fallback) {
+        if ("base".equals(src)||"waze".equals(src)||"radarbot".equals(src)||"maps".equals(src)) return src;
+        return fallback;
+    }
     public static boolean radarFromWaze() { return "waze".equals(radarSource); }
-
     public static void setRadarSource(Context ctx, String source) {
-        radarSource = "waze".equals(source) ? "waze" : "radarbot";
-        clearRadar();
-        if (ctx != null) {
-            try {
-                ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
-                        .edit().putString("radar_source", radarSource).apply();
-            } catch (Throwable ignored) { }
-        }
+        radarSource = normalizeSource(source, "base"); clearRadar();
+        saveSource(ctx, "radar_source", radarSource);
+    }
+    public static void setLimitSource(Context ctx, String source) {
+        limitSource = normalizeSource(source, "base");
+        roadLimitKmh=0; roadLimitAtElapsed=0; roadLimitSource=""; limitEstimated=false;
+        saveSource(ctx, "limit_source", limitSource);
+        if (ctx!=null) try{ctx.getSharedPreferences("road_limit",Context.MODE_PRIVATE).edit().clear().apply();}catch(Throwable ignored){}
+    }
+    private static void saveSource(Context ctx,String k,String v){
+        if(ctx!=null) try{ctx.getSharedPreferences("launcher",Context.MODE_PRIVATE).edit().putString(k,v).apply();}catch(Throwable ignored){}
     }
 
     // ---- Radar (sem marca: detalhe ja vem limpo do servico) ----
@@ -54,6 +68,7 @@ public final class State {
     /** Limite anunciado em km/h (20-120, multiplo de 10) ou 0 se nao anunciado. */
     public static volatile int radarLimitKmh = 0;
     public static volatile long radarAtElapsed = 0;
+    public static volatile String radarOrigin = "";
 
     /** Posicao estimada agora, extrapolando enquanto toca. */
     public static long currentPositionMs() {
@@ -184,10 +199,10 @@ public final class State {
         if (ctx == null) return;
         appContext = ctx.getApplicationContext();
         try {
-            String src = appContext.getSharedPreferences(
-                    "launcher", Context.MODE_PRIVATE)
-                    .getString("radar_source", "radarbot");
-            radarSource = "waze".equals(src) ? "waze" : "radarbot";
+            SharedPreferences lp = appContext.getSharedPreferences("launcher", Context.MODE_PRIVATE);
+            radarSource = normalizeSource(lp.getString("radar_source", null), "base");
+            limitSource = normalizeSource(lp.getString("limit_source", null), radarSource);
+            ignoreEstimatedLimits = lp.getBoolean("ignore_estimated_limits", false);
         } catch (Throwable ignored) { }
         try {
             SharedPreferences p = appContext.getSharedPreferences(
@@ -195,7 +210,7 @@ public final class State {
             int v = p.getInt("kmh", 0);
             long wall = p.getLong("wall", 0);
             long age = System.currentTimeMillis() - wall;
-            if (v >= 20 && v <= 120 && v % 10 == 0
+            if (v >= 10 && v <= 130
                     && wall > 0 && age >= 0 && age < ROAD_LIMIT_TTL_MS) {
                 roadLimitKmh = v;
                 roadLimitSource = p.getString("source", "");
@@ -204,14 +219,12 @@ public final class State {
         } catch (Throwable ignored) { }
     }
 
-    /** Registra limite valido de qualquer fonte e persiste. */
-    public static void pushRoadLimit(int kmh, String source) {
-        if (kmh < 20 || kmh > 120 || kmh % 10 != 0) return;
-        // So a fonte escolhida alimenta o limite do card/mini-card.
-        String s = source == null ? "" : source.toLowerCase(java.util.Locale.ROOT);
-        boolean fromRadar = s.contains("radar");
-        if (fromRadar && radarFromWaze()) return;
-        if (!fromRadar && !radarFromWaze()) return;
+    public static void pushRoadLimit(int kmh, String source) { pushRoadLimit(kmh, source, false); }
+    public static void pushRoadLimit(int kmh, String source, boolean estimated) {
+        if (kmh < 10 || kmh > 130) return;
+        if (estimated && ignoreEstimatedLimits) return;
+        if (!limitSource.equals(source)) return;
+        limitEstimated = estimated;
         roadLimitKmh = kmh;
         roadLimitSource = source != null ? source : "";
         roadLimitAtElapsed = SystemClock.elapsedRealtime();
@@ -234,7 +247,7 @@ public final class State {
                         < ROAD_LIMIT_TTL_MS) {
             limit = roadLimitKmh;
         }
-        if (radarAlert && radarLimitKmh > 0
+        if (radarAlert && radarLimitKmh > 0 && limitSource.equals(radarOrigin)
                 && (limit == 0 || radarLimitKmh < limit)) {
             limit = radarLimitKmh;
         }
@@ -270,10 +283,13 @@ public final class State {
         }
     }
 
+    public static void pushRadarAlert(String origin,String detail,int limit){
+        if(!radarSource.equals(origin)) return;
+        radarAlert=true; radarOrigin=origin; radarDetail=detail==null?"":detail;
+        radarLimitKmh=limit; radarAtElapsed=SystemClock.elapsedRealtime();
+    }
+    public static void clearRadarIfOrigin(String origin){ if(origin.equals(radarOrigin)) clearRadar(); }
     public static void clearRadar() {
-        radarAlert = false;
-        radarDetail = "";
-        radarLimitKmh = 0;
-        radarAtElapsed = 0;
+        radarAlert = false; radarDetail = ""; radarLimitKmh = 0; radarAtElapsed = 0; radarOrigin="";
     }
 }

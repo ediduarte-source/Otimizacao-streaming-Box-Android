@@ -95,3 +95,9 @@ Não foi aberto Waze nem forçada rota. Ao reconectar:
    log `NAV_A11Y_CONNECTED`, screenshot `home-v419-full.png`
 4. Com rota real no Waze/Maps: log `NAV_CAPTURE` e card com
    seta/distância/ETA; sem rota, card honesto "Sem rota ativa".
+
+## v4.3.0 (430) — Base offline Pardal
+- Fontes separadas nas Configurações: radares e limite, cada uma Base offline/Waze/RadarBot/Google Maps. Padrão: Base offline.
+- PardalDb baixa pacote(s) da UF atual/vizinhas (bbox+0,6°), confere sha256 do zip e dos CSV, importa radares+trechos de limite p/ SQLite local, troca atômica. Verificação 1x/dia ao conectar/abrir; botão nas Configurações força.
+- Radar à frente por distância/rumo/sentido; limite pelo trecho próximo+rumo; estimado marcado "LIMITE EST." e ignorável nas Configurações.
+- Atribuição ODbL nas Configurações. APK dist/APM888-Launcher-v4.3.0.apk. Instalação/teste real pendentes se box offline.
