@@ -25,6 +25,7 @@ public final class VersionInfo {
 
     /** Historico resumido (mais recente primeiro). Atualizar a cada versao. */
     public static final String[] HISTORY = {
+        "4.3.4 · 02/01/2027 — Card de radar legível: distância grande e completa, placa menor, tipo/fonte curtos.",
         "4.3.3 · 02/01/2027 — Card de radar sem o rótulo de alerta; a distância é o destaque.",
         "4.3.2 · 02/01/2027 — Card de radar enxuto: só distância, limite e status, sem vazar do card.",
         "4.3.1 · 02/01/2027 — Controle de versão nas Configurações: versão atual, histórico e verificação de atualização.",

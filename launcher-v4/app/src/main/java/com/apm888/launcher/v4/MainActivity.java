@@ -54,6 +54,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * APM888 Launcher v4 — tela inicial preta no layout da central JBL (1024x600):
@@ -523,16 +525,16 @@ public class MainActivity extends Activity {
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        radarStatus = text("Sem alerta", 24, 0xFF66DD88, true);
+        // v4.3.4: distancia grande e COMPLETA, sem ellipsis (pedido
+        // dele: "radar a 93..." nao da pra ler). O texto principal e
+        // curto por construcao ("93 m"); tipo/fonte vao pequenos embaixo.
+        radarStatus = text("Sem alerta", 30, 0xFF66DD88, true);
         radarStatus.setMaxLines(1);
-        radarStatus.setEllipsize(TextUtils.TruncateAt.END);
+        radarStatus.setSingleLine(true);
         texts.addView(radarStatus);
-        // Card enxuto (v4.3.2, pedido dele): so o essencial, no
-        // maximo 2 linhas contidas; detalhe longo da base mora nas
-        // Configuracoes, nao aqui.
-        radarDetail = text("", 15, 0xFFBBBBBB, false);
-        radarDetail.setMaxLines(2);
-        radarDetail.setEllipsize(TextUtils.TruncateAt.END);
+        radarDetail = text("", 14, 0xFFBBBBBB, false);
+        radarDetail.setMaxLines(1);
+        radarDetail.setSingleLine(true);
         texts.addView(radarDetail);
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -540,15 +542,18 @@ public class MainActivity extends Activity {
         // Placa de limite: circulo preto, borda vermelha, numero branco
         // (pedido dele: limites com fundo preto); so aparece quando o
         // alerta anuncia limite em km/h.
-        plateView = text("", 26, Color.WHITE, true);
+        plateView = text("", 22, Color.WHITE, true);
         plateView.setGravity(Gravity.CENTER);
         GradientDrawable plate = new GradientDrawable();
         plate.setShape(GradientDrawable.OVAL);
         plate.setColor(Color.BLACK);
-        plate.setStroke(dp(7), 0xFFDD2222);
+        plate.setStroke(dp(5), 0xFFDD2222);
         plateView.setBackground(plate);
         plateView.setVisibility(View.GONE);
-        row.addView(plateView, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        LinearLayout.LayoutParams plateParams =
+                new LinearLayout.LayoutParams(dp(58), dp(58));
+        plateParams.leftMargin = dp(8);
+        row.addView(plateView, plateParams);
         View sp1 = new View(this);
         card.addView(sp1, new LinearLayout.LayoutParams(1, 0, 1f));
         card.addView(row);
@@ -1226,13 +1231,41 @@ public class MainActivity extends Activity {
                            .replaceAll("\\s*•\\s*base offline", "");
         }
         if (State.radarAlert) {
-            // Sem rotulo "alerta de radar": o card ja diz isso
-            // (pedido do Edicarlos). A distancia vira o destaque.
-            radarStatus.setText(detail.isEmpty() ? "Radar" : detail);
+            // Sem rotulo "alerta de radar": o card ja diz isso.
+            // v4.3.4 dinamico: distancia extraida e mostrada grande e
+            // completa ("93 m"); tipo/direcao + fonte pequenos embaixo.
+            // Nada de frase longa truncada com pontinhos.
+            Matcher dm = Pattern.compile(
+                    "(\\d+(?:[.,]\\d+)?)\\s*(km|m)\\b").matcher(detail);
+            if (dm.find()) {
+                String dist = dm.group(1).replace('.', ',')
+                        + " " + dm.group(2);
+                String kind = detail.substring(0, dm.start())
+                        .replaceAll("(?i)\\b(radar|a|em)\\b\\s*$", "")
+                        .replaceAll("[•·\\-–—:,]+\\s*$", "").trim();
+                if (kind.isEmpty() || kind.equalsIgnoreCase("radar"))
+                    kind = "Radar";
+                else if (kind.length() > 22)
+                    kind = kind.substring(0, 22).trim();
+                radarStatus.setTextSize(40);
+                radarStatus.setText(dist);
+                radarDetail.setText(kind + " · "
+                        + State.sourceName(State.radarSource));
+            } else {
+                // Sem distancia reconhecivel: frase curta, fonte menor,
+                // quebrando em ate 2 linhas em vez de truncar.
+                radarStatus.setTextSize(20);
+                radarStatus.setSingleLine(false);
+                radarStatus.setMaxLines(2);
+                radarStatus.setText(detail.isEmpty() ? "Radar" : detail);
+                radarDetail.setText(State.sourceName(State.radarSource));
+            }
             radarStatus.setTextColor(0xFFFF5555);
             setCardStroke(radarCard, 0xFFDD2222, 2);
-            radarDetail.setText("");
         } else {
+            radarStatus.setTextSize(30);
+            radarStatus.setSingleLine(true);
+            radarStatus.setMaxLines(1);
             radarStatus.setText("Sem alerta");
             radarStatus.setTextColor(0xFF66DD88);
             setCardStroke(radarCard, 0xFF2A2A2A, 1);
